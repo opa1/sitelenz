@@ -149,6 +149,7 @@ export class BlockerDismissalService {
     if (knownHidden || genericHidden) {
       await page.waitForTimeout(200); // let layout settle after hiding
       if (await this.passesSafetyCheck(page, before)) {
+        await this.removeLeftoverScrims(page, before);
         return { dismissed: true, method: 'heuristic', outcome: 'dismissed' };
       }
       await this.revertHidden(page);
@@ -180,17 +181,85 @@ export class BlockerDismissalService {
     });
   }
 
-  private revertHidden(page: Page): Promise<void> {
-    return page.evaluate(() => {
-      const w = window as unknown as DismissalHooks;
-      const log = w.__slHidden ?? [];
-      for (let i = log.length - 1; i >= 0; i--) {
+  /** Undoes every recorded hide from log index `from` onwards. */
+  private revertHidden(page: Page, from = 0): Promise<void> {
+    return page.evaluate((start) => {
+      const log = (window as unknown as DismissalHooks).__slHidden ?? [];
+      for (let i = log.length - 1; i >= start; i--) {
         const { el, prop, value, priority } = log[i];
         if (value) el.style.setProperty(prop, value, priority);
         else el.style.removeProperty(prop);
       }
-      w.__slHidden = [];
+      log.length = Math.min(log.length, start);
+    }, from);
+  }
+
+  private hiddenCount(page: Page): Promise<number> {
+    return page.evaluate(
+      () => (window as unknown as DismissalHooks).__slHidden?.length ?? 0,
+    );
+  }
+
+  /**
+   * After a confirmed dismissal, removes the dimming scrim some consent
+   * managers leave behind: a fixed element covering (nearly) the whole
+   * viewport with no text, media or image of its own and nothing but empty
+   * elements inside it, whose background is translucent or blurs what is
+   * behind it. Undone on its own if it leaves the page worse off, without
+   * touching the dialog dismissal it follows.
+   */
+  private async removeLeftoverScrims(
+    page: Page,
+    before: PageContent,
+  ): Promise<void> {
+    const mark = await this.hiddenCount(page);
+    const hidden = await page.evaluate(() => {
+      const hide = (window as unknown as DismissalHooks).__slHide!;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const hasContent = (el: Element): boolean =>
+        el.matches(
+          'img,video,canvas,svg,picture,iframe,input,textarea,select,button',
+        ) ||
+        el.querySelector(
+          'img,video,canvas,svg,picture,iframe,input,textarea,select,button',
+        ) !== null ||
+        (el.textContent ?? '').trim() !== '' ||
+        window.getComputedStyle(el).backgroundImage !== 'none';
+
+      const all: Element[] = [];
+      const collect = (root: ParentNode) => {
+        root.querySelectorAll('*').forEach((el) => {
+          all.push(el);
+          if (el.shadowRoot) collect(el.shadowRoot);
+        });
+      };
+      collect(document.body);
+
+      let any = false;
+      for (const el of all) {
+        const style = window.getComputedStyle(el);
+        if (style.position !== 'fixed' || style.display === 'none') continue;
+        if (style.visibility === 'hidden') continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width * rect.height < vw * vh * 0.9) continue;
+        if (hasContent(el)) continue;
+        const m = /rgba?\(([^)]+)\)/.exec(style.backgroundColor);
+        const parts = m ? m[1].split(/[ ,/]+/).filter(Boolean) : [];
+        const alpha = m ? (parts.length > 3 ? parseFloat(parts[3]) : 1) : 0;
+        const dims = alpha > 0 && alpha < 0.95;
+        const blurs = (style.backdropFilter || 'none') !== 'none';
+        if (!dims && !blurs) continue;
+        hide(el as HTMLElement, 'display', 'none', 'important');
+        any = true;
+      }
+      return any;
     });
+    if (!hidden) return;
+    await page.waitForTimeout(200);
+    if (!(await this.passesSafetyCheck(page, before))) {
+      await this.revertHidden(page, mark);
+    }
   }
 
   private async passesSafetyCheck(
@@ -479,6 +548,16 @@ export class BlockerDismissalService {
           probe = inner;
         }
         w.__slProbe = probe;
+        const containsProbe = (el: Element): boolean => {
+          for (
+            let n: Node | null = probe;
+            n;
+            n = n.parentNode ?? (n as ShadowRoot).host ?? null
+          ) {
+            if (n === el) return true;
+          }
+          return false;
+        };
 
         function intersectionArea(rect: DOMRect): number {
           const x1 = Math.max(rect.left, box.x);
@@ -522,7 +601,11 @@ export class BlockerDismissalService {
             // Intersection over union, not over the smaller area: a small
             // sticky header sitting wholly inside a large AI box would
             // otherwise score a perfect 1 and beat the real overlay.
-            const score = inter / (rectArea + boxArea - inter);
+            // A candidate that contains the element the box points at is the
+            // blocker; a same-sized sibling (a dimming backdrop) is not.
+            const score =
+              inter / (rectArea + boxArea - inter) +
+              (containsProbe(el) ? 1 : 0);
             if (!bestOverlap || score > bestOverlap.score) {
               bestOverlap = { el, score };
             }
@@ -570,6 +653,7 @@ export class BlockerDismissalService {
     const confirmed = await this.probeHidden(page);
     const safe = await this.passesSafetyCheck(page, before);
     if (confirmed && safe) {
+      await this.removeLeftoverScrims(page, before);
       return { dismissed: true, method: 'ai', outcome: 'dismissed' };
     }
 
