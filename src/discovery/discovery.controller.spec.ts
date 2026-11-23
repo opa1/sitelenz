@@ -52,7 +52,8 @@ describe('DiscoveryController', () => {
       method: 'GET',
       url: '/',
       headers: {
-        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        accept:
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       },
     });
     expect(res.statusCode).toBe(200);
@@ -73,7 +74,9 @@ describe('DiscoveryController', () => {
       '<meta name="twitter:image" content="https://api.sitelenz.online/og-image.png">',
     );
     expect(res.body).toContain('/og-image.png');
-    expect(res.body).toContain('<link rel="icon" type="image/png" href="/logo.png">');
+    expect(res.body).toContain(
+      '<link rel="icon" type="image/png" href="/logo.png">',
+    );
     expect(res.body).toContain('https://sitelenz.online');
     expect(res.body).toContain('/docs');
     expect(res.body).toContain('/.well-known/agent.json');

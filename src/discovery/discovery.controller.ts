@@ -271,8 +271,7 @@ export class DiscoveryController {
       name_for_human: PRODUCT_NAME,
       name_for_model: 'sitelenz',
       description_for_human: PRODUCT_DESCRIPTION,
-      description_for_model:
-        `${PRODUCT_DESCRIPTION} All endpoints require x402 payment in USDC on Algorand. Submit a URL to any endpoint, poll for completion, then retrieve structured results. Endpoints range from $0.01 (single analyzer) to $0.80 (full deep analysis). Use GET /v1/analyze to discover all endpoints and prices.`,
+      description_for_model: `${PRODUCT_DESCRIPTION} All endpoints require x402 payment in USDC on Algorand. Submit a URL to any endpoint, poll for completion, then retrieve structured results. Endpoints range from $0.01 (single analyzer) to $0.80 (full deep analysis). Use GET /v1/analyze to discover all endpoints and prices.`,
       auth: {
         type: 'none',
       },
