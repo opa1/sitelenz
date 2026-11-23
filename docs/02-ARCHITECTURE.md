@@ -1,0 +1,97 @@
+# 02 - Architecture
+
+## Principles
+- Additive, behind `CONCORDIUM_ENABLED` (default `false`). With it off, the app behaves exactly as today.
+- Production: Algorand mainnet, Concordium off. Staging (`testnet.sitelenz.online`, D3): Algorand testnet + Concordium testnet.
+- No x402 upgrade. Add `@x402/concordium@2.24.0` to match the installed `@x402/core@2.24.0` [C30].
+- All Concordium SDK use sits behind small adapter services, so Jest mocks them [C34].
+
+## Accounts (testnet)
+
+| Account | Role | Holds | Key in env |
+|---|---|---|---|
+| A, SiteLenz | Agent owner, `payTo`, signs RegisterData and registry updates | CCD for its own fees [C29b, C56] | `CONCORDIUM_SITELENZ_KEY` |
+| B, Sponsor | `extra.feePayer`, signs as sponsor | CCD float for every payer's fee | `CONCORDIUM_SPONSOR_KEY` |
+| C, Demo buyer | Pays SiteLenz in the demo and MCP tests | CCD for prices | never in the API; only in the MCP client's local env |
+
+A and B must differ [C15]. Config validation enforces it.
+
+## Config keys (all optional unless `CONCORDIUM_ENABLED=true`)
+
+| Key | Example / rule |
+|---|---|
+| `CONCORDIUM_ENABLED` | `false` |
+| `CONCORDIUM_NETWORK` | `ccd:4221332d34e1694168c2a0c0b3fd0f27`; validation rejects anything else during the hackathon [C11] |
+| `CONCORDIUM_GRPC_HOST` / `_PORT` / `_TLS` | `grpc.testnet.concordium.com` / `20000` / `true` [C12] |
+| `CONCORDIUM_SITELENZ_ACCOUNT` / `_KEY` | Account A |
+| `CONCORDIUM_SPONSOR_ACCOUNT` / `_KEY` | Account B; must not equal A |
+| `CONCORDIUM_ASSET` | `CCD` (default) or a PLT symbol |
+| `CONCORDIUM_PRICE_UNITS_PER_USD` | Atomic units of the asset per 1 USD, set by Daniel (D2). Used to convert `ANALYZE_PRICE_*` |
+| `CONCORDIUM_MAX_TIMEOUT_SECONDS` | Integer > 5, e.g. `60` [C20] |
+| `CONCORDIUM_SPONSOR_MIN_BALANCE_CCD` | Warning threshold for `/health` |
+| `CONCORDIUM_REGISTRY_MCP_URL` | `https://agent-registry-mcp.concordium.com/mcp` [C47] |
+| `CONCORDIUM_REGISTRY_NETWORK` | `testnet` [C48] |
+| `CONCORDIUM_AGENT_TOKEN_ID` | Set after registration (P3) |
+| `CONCORDIUM_EXPLORER_BASE` | `https://ccdexplorer.io/testnet` [C64] |
+| `IDENTITY_CACHE_TTL_SECONDS` | e.g. `600` |
+| `RATE_LIMIT_VERIFIED_AGENT_PER_MIN` | e.g. `30` |
+
+Key format: P1 confirms what the SDK signer expects (`buildBasicAccountSigner` takes a hex Ed25519 key per the README [C3]) and what the wallet export gives.
+
+## Modules
+
+```
+src/concordium/
+  concordium.module.ts          only wired when enabled
+  concordium-client.adapter.ts  the ONLY file that imports @concordium/web-sdk (gRPC client, account info, RegisterData submit, balances)
+  facilitator.adapter.ts        x402Facilitator + ExactConcordiumScheme (facilitator) with Account B signer, wrapped as a FacilitatorClient (async getSupported)
+  registry.service.ts           JSON-RPC calls to the hosted registry MCP with network=testnet, cache, 429 handling
+src/x402/                       existing; add Concordium server scheme + second facilitator client when enabled
+src/proofs/
+  report-hash.service.ts        RFC 8785 (canonicalize) + SHA-256
+  anchor.processor.ts           BullMQ queue "report-anchor" (new queue; existing queues untouched)
+  proofs.controller.ts          GET /v1/proofs/:analyzeJobId, POST /v1/proofs/verify
+src/identity/
+  caller-tier.service.ts        payer -> tier, cached
+agent-card/
+  sitelenz.agent-card.json      exact bytes returned by build_agent_card (plus any edits, then re-hashed)
+  README.md                     how the hash was produced, token id, tx hashes
+mcp-server/                     separate package, no imports from the Nest app (if D1 = Option A)
+scripts/concordium-smoke.cjs    plain-Node check that the real packages load and the gRPC node answers
+```
+
+## x402 wiring (F2)
+
+1. `x402ResourceServer([goPlausibleClient, concordiumLocalClient])` [C35]. Register `ExactAvmScheme` as today and, when enabled, the Concordium server `ExactConcordiumScheme` on the testnet network.
+2. `initialize()` fetches `/supported` from both. The local client returns kinds whose `extra.feePayer` is Account B [C14].
+3. The guard builds requirements for both options with `buildPaymentRequirementsFromOptions` [C37]. Algorand option first, same fields as today. Concordium option: `price: { amount: <atomic>, asset: CCD_ASSET }`, `payTo: A`, `maxTimeoutSeconds` from config.
+4. The guard keeps verify > (tier, F5) > settle. Store `payer` from verify/settle [C21].
+5. Settlement waits for finality (about 10 s, up to 60 s) [C19]. P2 checks Fastify and proxy timeouts.
+
+Order of options and whether the Algorand 402 body changes at all must be checked against a saved baseline (P1 captures it).
+
+## Data (additive, nullable) on `AnalyzeJob`
+`paymentNetwork`, `payerAccount`, `paymentTxHash`, `callerTier`, `reportHash`, `anchorTxHash`, `anchorStatus` (`pending|anchored|failed|skipped`), `anchoredAt`. No changes to existing columns. Old rows stay null.
+
+## Flows
+
+### Anchoring (F3)
+1. `completeJob` runs as today. After it commits, if enabled, enqueue `report-anchor` with the job id. Never inside the completion transaction; never able to fail the job.
+2. Processor: load stored result, canonical hash, build payload, assert `< 256` bytes [C59], RegisterData from A, wait for finalization, save tx hash and status. Retries with backoff; final failure sets `failed`.
+
+### Verification
+1. Recompute the hash (stored result or submitted body, excluding the `proof` block).
+2. Fetch the anchor tx by hash from the node; decode the RegisterData payload.
+3. Valid if payload matches `sitelenz:v1:<jobId>:<hash>`, sender is A, A owns `CONCORDIUM_AGENT_TOKEN_ID` and it is Active (registry service).
+4. Return `{ valid, reasons[], reportHash, anchorTxHash, explorerUrl, agent }`.
+
+### Canonical hashing rule (public)
+SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET .../:id/result`, without the `proof` block. Hex lowercase.
+
+### Agent Card serving
+Read `agent-card/sitelenz.agent-card.json` once as a Buffer and send it unchanged with `content-type: application/json`. No JSON parse or stringify. HTTP compression should be decoded by the verifier before hashing, but that is UNVERIFIED: P3 must confirm `verify_agent_card` returns `match: true` against the live URL, and disable compression on that route if it does not.
+
+## Testing approach
+- Unit tests mock the adapters (`jest.mock`) [C34].
+- `scripts/concordium-smoke.cjs` runs under plain Node 22 and inside the `node:24` image: loads the packages, queries the testnet node, prints balances of A and B (never keys).
+- Live testnet checks are manual steps listed in `06-TESTING.md`.

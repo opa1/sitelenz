@@ -1,0 +1,142 @@
+# 04 - Verification Ledger
+
+Every factual claim the pack relies on is listed here with its status and source. Other files reference claims by ID (for example `[C12]`).
+
+Status values:
+- **VERIFIED**: confirmed from an official source, package source code, or a test we actually ran.
+- **VERIFIED-3P**: confirmed only by third-party hackathon repos or tools. Treat as likely, not guaranteed.
+- **UNVERIFIED**: not confirmed. Each one has a workaround and, where needed, a question for office hours (`07-OPEN-QUESTIONS.md`).
+
+Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23 Nov 2026).
+
+## Sources
+
+| ID | Source |
+|---|---|
+| S1 | Hackathon page: https://www.concordium.com/article/concordium-trusted-agents-hackathon-encode-club |
+| S2 | Official spec: https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_concordium.md |
+| S3 | Official package README: https://github.com/x402-foundation/x402/blob/main/typescript/packages/mechanisms/concordium/README.md |
+| S4 | `@x402/concordium` source code, read directly: `src/constants.ts`, `src/defaultAssets.ts`, `src/exact/{client,server,facilitator}/scheme.ts` (2.32.0), and the published `dist/cjs` of 2.24.0 |
+| S5 | npm registry metadata (`npm view`) for `@x402/concordium`, `@x402/core`, `@concordium/web-sdk`, `@x402/mcp`, `@x402/fetch`, `@modelcontextprotocol/sdk`, `canonicalize` |
+| S6 | Our own runtime tests, 23 Nov 2026, on Node 22.23.4 and Node 24.22.3 (details in C30 to C34) |
+| S7 | `@x402/core` 2.24.0 type definitions (`x402ResourceServer`, `FacilitatorClient`, `x402Facilitator`) |
+| S8 | Agent Card docs: https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/agent-card.html |
+| S9 | Agent Registry how-to: https://docs.concordium.com/en/mainnet/how-to/integrations/agent-registry.html |
+| S10 | Agent Registry MCP reference: https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/mcp-service.html |
+| S11 | CIS-8004 reference: https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/cis-8004.html |
+| S12 | Protocol 10 sponsored transactions: https://proposals.concordium.com/updates/P10.html |
+| S13 | Request test CCD: https://docs.concordium.com/en/mainnet/tutorials/plt/request-ccd.html and https://docs.concordium.com/en/mainnet/tutorials/setup-env.html |
+| S14 | Request PLT issuance: https://docs.concordium.com/en/mainnet/tutorials/plt/request-plt.html |
+| S15 | `@concordium/web-sdk` 12.0.3 source: `lib/esm/types/DataBlob.js`, `transactions/Payload.d.ts` |
+| S16 | P0 audit report from Daniel's Claude Code session (live calls to the hosted MCP) |
+| S17 | Third-party hackathon repos: Verified Deal Room (Sathyagithub1), x402-doctor PR #544 and x402-examples PRs #399/#432 (Fizzl13), age-gated-agent-purchasing (skymiller1509-blip), MainsMarker (tab-for-akshay), verified-counterparty (onepolymath) |
+| S18 | `@x402/mcp` README in the official repo: `typescript/packages/mcp/README.md` |
+| S19 | Concordium x402 Foundation article: https://www.concordium.com/article/concordium-x402-foundation |
+| S20 | Concordium SDK sponsored-transaction docs: https://docs.concordium.com/concordium-node-sdk-js/12.0.1/pages/transactions.html |
+
+## Hackathon
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C1 | Build phase 19 Nov to 9 Dec 2026, on testnet. Deadline 9 Dec 23:59 UTC, platform locks. Judging 10 to 11 Dec. | VERIFIED | S1 |
+| C2 | Office hours Tuesdays and Fridays 15:00 UTC from 24 Nov. | VERIFIED | S1 |
+| C3 | Must make meaningful use of at least one component: badge, Agent Registry, ERC-8004 Agent Card, x402 with sponsored fees, hosted MCP Server, A2A support. | VERIFIED | S1 |
+| C4 | Submission: description, public repo, demo video up to 3 minutes, CCDExplorer link, short go-live plan. | VERIFIED | S1 |
+| C5 | Judging: depth of Concordium identity, Agent Registry and agent payments; believable route to mainnet and real users; core flow works end to end; real problem. Transaction counts do not matter. | VERIFIED | S1 |
+| C6 | "Projects must start from an agent you already run." | VERIFIED | S1 |
+| C7 | SiteLenz (a paid API with an AI summary endpoint) qualifies as "an agent you already run". | UNVERIFIED | Workaround: frame SiteLenz as a seller agent that other agents hire, back it with the MCP server and the registry entry. Ask at office hours (Q1). |
+| C8 | Whether MCP or A2A is mandatory. | VERIFIED (neither is stated as mandatory) | S1 |
+| C9 | No cash prizes listed; route into the 75M CCD grants programme. | VERIFIED | S1 |
+
+## x402 on Concordium
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C10 | `@x402/concordium` is official, merged into the x402 repo on 26 June 2026, with client, server and facilitator. | VERIFIED | S19, S5 |
+| C11 | Network IDs: testnet `ccd:4221332d34e1694168c2a0c0b3fd0f27`, mainnet `ccd:9dd9ca4d19e9393877d2c44b70f89acb`. | VERIFIED | S2, S4 |
+| C12 | Testnet gRPC `grpc.testnet.concordium.com:20000` (TLS). | VERIFIED | S4, S13 |
+| C13 | Asset is `"CCD"` (native, 6 decimals, microCCD) or a PLT symbol (decimals from chain). Amounts are atomic strings. | VERIFIED | S2, S4 |
+| C14 | `extra.feePayer` = the sponsor account. The server copies it from the facilitator's `/supported` kinds (`getExtra`). | VERIFIED | S2, S4 |
+| C15 | Spec rule 9: the sponsor MUST NOT be the sender, recipient or authority of the transfer. So `feePayer` must not equal `payTo`. | VERIFIED | S2 |
+| C16 | The package implementation only rejects sponsor-as-sender; it intentionally does NOT reject sponsor-as-recipient. | VERIFIED | S4 (facilitator `checkPayloadSafety` comment) |
+| C17 | Third-party validators fail an option where `feePayer` equals `payTo`. | VERIFIED-3P | S17 (x402-doctor #544) |
+| C18 | Decision from C15 to C17: use two accounts. Account A (SiteLenz) = `payTo`. Account B (sponsor) = `feePayer`. | DECISION | follows spec |
+| C19 | The facilitator verifies 9 rules, adds the sponsor signature, submits, waits for finalization (default timeout 60 s, about 10 s typical). | VERIFIED | S2, S3, S4 |
+| C20 | Client sets expiry to `now + maxTimeoutSeconds - 5`; `maxTimeoutSeconds` must be an integer above 5. Facilitator caps expiry at `min(600, maxTimeoutSeconds)`. | VERIFIED | S4 |
+| C21 | Facilitator `verify()` returns `{ isValid, payer }`; settle returns `payer` and the tx hash. | VERIFIED | S2, S4 |
+| C22 | Facilitator preflight checks the payer's balance. It does NOT check the sponsor's balance. | VERIFIED | S4 |
+| C23 | Server scheme payment flow default is `authorization` (verify before handler, then settle). | VERIFIED | S4 (2.24.0 and 2.32.0) |
+| C24 | Dollar prices (`"$0.01"`) resolve to USDR by default. Native CCD is never a silent fallback; CCD must be given as `{ amount, asset: "CCD" }` or via a money parser. | VERIFIED | S3, S4 |
+| C25 | The package lists USDR as the default asset on testnet too. | VERIFIED (in code) | S4 |
+| C26 | A buyer can obtain test USDR on testnet. | UNVERIFIED | README says no universal PLT faucet (S3); PLT issuance is a manual request (S14). Workaround: price in CCD on testnet (C27). Ask (Q3). |
+| C27 | Test CCD comes from the wallet faucet: Wallet for Web (testnet) > Activity > Request CCD. Only once per account, and only before the account has any incoming transaction. | VERIFIED | S3, S13 |
+| C28 | Faucet amount. | CONFLICT | S13 says 20,000 CCD on one page and 2,000 CCD on another. Workaround: assume 2,000 per account; create extra accounts and transfer if needed. |
+| C29 | Facilitators support networks, not tokens. Concordium supports CCD or any PLT via sponsored V1 transfer. | VERIFIED | https://docs.x402.org/core-concepts/network-and-token-support |
+| C29a | No official public Concordium testnet facilitator exists; builders self-host. | VERIFIED-3P | S17 (age-gated repo); MainsMarker runs an independent one. Ask (Q2). |
+| C29b | Observed testnet cost: about 4.7 to 4.9 CCD per sponsored transfer (paid by sponsor), about 3.6 to 3.8 CCD per RegisterData. | VERIFIED-3P | S17 (Verified Deal Room). Measure our own in P2/P4. |
+| C29c | Some buyers only accept the package's default assets, so a CCD-priced option needs the buyer to allow CCD explicitly. | VERIFIED-3P | S17 (x402-examples #432). Our MCP client sets this itself. |
+
+## Packages and runtime
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C30 | `@x402/concordium@2.24.0` exists and depends on `@x402/core ~2.24.0` and `@concordium/web-sdk ^12.0.0`. **No upgrade of the Algorand x402 packages is needed.** (Corrects P0.) | VERIFIED | S5 |
+| C31 | `@x402/concordium` ships dual CJS and ESM builds with subpaths `/exact/client`, `/exact/server`, `/exact/facilitator`. | VERIFIED | S5 |
+| C32 | `@concordium/web-sdk` 12.0.3 is ESM-only (`"type": "module"`). | VERIFIED | S5 |
+| C33 | In plain Node (22.23.4 and 24.22.3), `require()` of `@x402/concordium` (all subpaths), `@concordium/web-sdk`, `canonicalize` (via `.default`) and the MCP SDK works. | VERIFIED | S6 |
+| C34 | In Jest 30 (CJS mode), requiring anything that loads `@concordium/web-sdk` FAILS on both Node 22 and Node 24 ("Must use import to load ES Module"). `jest.mock(...)` with a factory avoids loading it and passes. | VERIFIED | S6 |
+| C35 | `x402ResourceServer` accepts an array of facilitator clients; `initialize()` maps kinds per network/scheme, earlier clients take precedence. | VERIFIED | S7 |
+| C36 | `FacilitatorClient` may be HTTP or local (`verify`, `settle`, async `getSupported`). `x402Facilitator` has `register(networks, scheme)`, `verify`, `settle`, and a sync `getSupported`, so a thin async adapter makes it a local client. | VERIFIED | S7 |
+| C37 | `buildPaymentRequirementsFromOptions` builds requirements for several options (multi-network accepts). | VERIFIED | S7 |
+| C38 | `@x402/mcp` (official) exists at 2.24.0 and 2.32.0: paid MCP tools on the server side, auto-paying MCP client. | VERIFIED | S5, S18 |
+| C39 | `@modelcontextprotocol/sdk` 1.32.2 is dual CJS/ESM; `McpServer` and `StdioServerTransport` load under `require`. | VERIFIED | S5, S6 |
+| C40 | `canonicalize` 5.1.0 (RFC 8785) is ESM-only; works under `require` via `.default` in plain Node. In Jest it needs the same handling as C34 or a mock. | VERIFIED (plain Node); Jest behaviour UNVERIFIED | S5, S6 |
+| C41 | `@x402/fetch@2.24.0` exists. | VERIFIED | S5 |
+
+## Agent Registry, Agent Card, badge
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C42 | Each agent is a CIS-8004 (CIS-2) NFT owned by a Concordium account, with `agent_uri` and `metadata_hash` (SHA-256 of the card bytes). | VERIFIED | S11 |
+| C43 | Verification hashes the **raw response body** of `agent_uri` and compares it with `metadata_hash`. No canonicalization. So the card must be served byte-for-byte identical to the hashed file. | VERIFIED | S8, S9 |
+| C44 | Any card change requires `build_set_agent_uri` with the new hash, signed and submitted. | VERIFIED | S8, S9 |
+| C45 | Native registration: `build_agent_card` > host the exact bytes > `build_register` (`agent_uri`, `metadata_hash_hex`, sender) > sign and submit > `verify_agent_card(token_id)` returns `match: true`. | VERIFIED | S9 |
+| C46 | `build_register` returns `{ hex, schema_json }`; the caller signs and submits. The exact submission call (contract update to the registry entrypoint) is not documented on that page. | PARTIAL | S10. Workaround: read the tool's `tools/list` schema and `contract_info`; third-party repos (S17, countersign) do this with the web SDK. |
+| C47 | Hosted MCP: `https://agent-registry-mcp.concordium.com/mcp`, JSON-RPC, no auth, per-IP rate limits (429 + Retry-After). | VERIFIED | S10 |
+| C48 | Hosted MCP defaults to mainnet; tools take a network argument (`testnet`). | VERIFIED | S16 (live), S10 (`contract_info` with testnet) |
+| C49 | Testnet registry `<12802,0>`, CIS-8 `<12801,0>`. | VERIFIED | S16 (live), S17 |
+| C50 | Card fields from A2A v1.0 and ERC-8004; `services` is an open list (A2A and MCP are examples). Only `provider` and `documentationUrl` are marked optional. Badge goes in `capabilities.extensions` with URI `https://docs.concordium.com/a2a-extensions/concordium-badge/v1`; `build_agent_card` injects it. | VERIFIED | S8 |
+| C51 | An A2A or MCP entry is required in the card. | VERIFIED (not required by the docs) | S8. Ask what judges expect (Q4). |
+| C52 | Exact pass/fail rule of `check_badge`. | UNVERIFIED | S10 lists what it checks, no single rule. Workaround: run it and fix what it reports. Ask (Q5). |
+| C53 | `agentWallet` is a reserved metadata key set via `build_set_agent_wallet`, with proof via `set_agent_wallet_canonical_bytes`. Transfers clear it. | VERIFIED | S9, S10 |
+| C54 | Discovery tools (`search_agents`, `list_agents`) need the Indexer; lookup by domain is not native. | VERIFIED | S10 |
+| C55 | `check_account_badges` exists (badges owned by an account). | VERIFIED (name and purpose only) | S10. Parameters: read from `tools/list`. |
+| C56 | Registration cost on testnet. | UNVERIFIED | Paid in test CCD from Account A; measure it. |
+
+## Chain features
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C57 | Protocol 10 sponsored transactions: the sponsor co-signs and pays the fee. | VERIFIED | S12 |
+| C58 | Web SDK 12: `Transaction.sponsor`, V1 transactions, `sendTransaction`. | VERIFIED | S15, S20 |
+| C59 | RegisterData stores an arbitrary byte array, max 256 bytes (SDK throws above that). | VERIFIED | S15 |
+| C60 | Our anchor payload `sitelenz:v1:<jobId>:<64 hex>` is about 100 bytes. | VERIFIED (arithmetic: 12 + id + 1 + 64) | agent must assert length < 256 in code |
+| C61 | SiteLenz pays its own RegisterData and registry fees from Account A. Sponsorship of these is not needed. | DECISION | avoids the unverified question of sponsoring RegisterData |
+| C62 | Every Concordium account is tied to an identity issued by an identity provider. | VERIFIED | Concordium docs (identity layer); S9 |
+| C63 | Testnet identities are issued without real verification. | VERIFIED-3P | S17 (age-gated repo). Say so in the demo. |
+| C64 | Explorer links: `https://ccdexplorer.io/testnet/transaction/<hash>` and `/account/<address>`. | VERIFIED | S4 (`getExplorerTxUrl`) |
+
+## SiteLenz codebase (from the P0 audit)
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C70 | x402 setup: `src/x402/x402.module.ts` builds one resource server, one `HTTPFacilitatorClient`, one `ExactAvmScheme`. `x402.guard.ts` builds one ResourceConfig, verifies and settles in the guard, ignores `payer`. | VERIFIED | S16 |
+| C71 | Catalog `src/analyze/analyze-endpoint-catalog.ts` (`ANALYZE_ENDPOINT_CATALOG`, `withAnalyzePrices()`) feeds discovery, `/.well-known/x402`, `/health`. | VERIFIED | S16 |
+| C72 | `src/discovery/discovery.controller.ts` serves `/`, `/llms.txt`, `/.well-known/ai-plugin.json`, `agent.json`, `agent-card.json` (both from one `AGENT_CARD` constant), `mcp.json`. Prices are hardcoded there. | VERIFIED | S16 |
+| C73 | Job completion at `base-analyze.processor.ts:113` (`completeJob`), failure at `:131`. | VERIFIED (line numbers as of `dce21a8`) | S16 |
+| C74 | Throttling in `app.module.ts`: global 200/min, analysis-create 10/min, in-memory. | VERIFIED | S16 |
+| C75 | Jest: 9 suites, 70 tests. Three pre-existing prettier errors. `npm run lint` runs `--fix`. | VERIFIED | S16 |
+| C76 | Dockerfile uses `node:24`. Local dev Node version. | VERIFIED (Docker); local UNVERIFIED | S16. Agent runs `node -v` in P1. |
+| C77 | Pack lives at `docs/` in the repo. Branch `feat/concordium` from `main` after `dce21a8`. | VERIFIED | S16 |
+| C78 | Whether the GET 402 probe still exists on every controller. | UNVERIFIED | P1 checks and reports. |
+| C79 | TypeScript `moduleResolution` resolves package subpath exports (`@x402/concordium/exact/server`). | UNVERIFIED | P1 checks `tsconfig.json` and how `@x402/avm` is imported today, then compiles a one-line import. |
