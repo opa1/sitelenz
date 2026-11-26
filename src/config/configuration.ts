@@ -29,6 +29,23 @@ function readPackageVersion(): string {
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
 export const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 
+/** Concordium testnet CAIP-2 id [C11]. The only network allowed during the hackathon. */
+export const CONCORDIUM_TESTNET_NETWORK_ID =
+  'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+/** Concordium mainnet CAIP-2 id [C11]. Config validation rejects it (guardrail 17). */
+export const CONCORDIUM_MAINNET_NETWORK_ID =
+  'ccd:9dd9ca4d19e9393877d2c44b70f89acb';
+
+/**
+ * Whether the Concordium integration is switched on. Lives in the config layer
+ * so AppModule can decide, at module-definition time (before DI exists), whether
+ * to import ConcordiumModule without reading process.env itself. Case-insensitive
+ * to match Joi's boolean parsing in env.validation.ts.
+ */
+export function isConcordiumEnabled(): boolean {
+  return (process.env.CONCORDIUM_ENABLED ?? '').trim().toLowerCase() === 'true';
+}
+
 export interface NetworkConfig {
   algorandNodeUrl: string;
   x402FacilitatorUrl: string;
@@ -74,6 +91,41 @@ export interface AppConfiguration {
    * the endpoint name each @SetAnalyzePrice-decorated route declares.
    */
   analyzePrices: Record<string, number>;
+  /**
+   * Concordium (testnet) settings. Every field except the defaults is empty
+   * unless `enabled` is true - env.validation.ts enforces that. Secrets
+   * (`sitelenzKey`, `sponsorKey`) are only ever read by the adapters.
+   */
+  concordium: ConcordiumConfig;
+  identity: {
+    cacheTtlSeconds: number;
+  };
+  rateLimits: {
+    verifiedAgentPerMin: number;
+  };
+}
+
+export interface ConcordiumConfig {
+  enabled: boolean;
+  network: string;
+  grpcHost: string;
+  grpcPort: number;
+  grpcTls: boolean;
+  /** Account A (SiteLenz): agent owner, x402 `payTo`, signs RegisterData. */
+  sitelenzAccount: string;
+  sitelenzKey: string;
+  /** Account B (sponsor): x402 `extra.feePayer`. Must differ from A. */
+  sponsorAccount: string;
+  sponsorKey: string;
+  asset: string;
+  /** Atomic units of `asset` per 1 USD, used to convert ANALYZE_PRICE_*. */
+  priceUnitsPerUsd: number;
+  maxTimeoutSeconds: number;
+  sponsorMinBalanceCcd: number;
+  registryMcpUrl: string;
+  registryNetwork: string;
+  agentTokenId: string;
+  explorerBase: string;
 }
 
 export default (): AppConfiguration => ({
@@ -130,5 +182,37 @@ export default (): AppConfiguration => ({
     'ai-summary': Number(process.env.ANALYZE_PRICE_AI_SUMMARY),
     standard: Number(process.env.ANALYZE_PRICE_STANDARD),
     full: Number(process.env.ANALYZE_PRICE_FULL),
+  },
+  concordium: {
+    enabled: isConcordiumEnabled(),
+    network: process.env.CONCORDIUM_NETWORK ?? '',
+    grpcHost: process.env.CONCORDIUM_GRPC_HOST ?? 'grpc.testnet.concordium.com',
+    grpcPort: Number(process.env.CONCORDIUM_GRPC_PORT ?? 20000),
+    grpcTls: (process.env.CONCORDIUM_GRPC_TLS ?? 'true') !== 'false',
+    sitelenzAccount: process.env.CONCORDIUM_SITELENZ_ACCOUNT ?? '',
+    sitelenzKey: process.env.CONCORDIUM_SITELENZ_KEY ?? '',
+    sponsorAccount: process.env.CONCORDIUM_SPONSOR_ACCOUNT ?? '',
+    sponsorKey: process.env.CONCORDIUM_SPONSOR_KEY ?? '',
+    asset: process.env.CONCORDIUM_ASSET ?? 'CCD',
+    priceUnitsPerUsd: Number(process.env.CONCORDIUM_PRICE_UNITS_PER_USD ?? 0),
+    maxTimeoutSeconds: Number(process.env.CONCORDIUM_MAX_TIMEOUT_SECONDS ?? 0),
+    sponsorMinBalanceCcd: Number(
+      process.env.CONCORDIUM_SPONSOR_MIN_BALANCE_CCD ?? 0,
+    ),
+    registryMcpUrl:
+      process.env.CONCORDIUM_REGISTRY_MCP_URL ??
+      'https://agent-registry-mcp.concordium.com/mcp',
+    registryNetwork: process.env.CONCORDIUM_REGISTRY_NETWORK ?? 'testnet',
+    agentTokenId: process.env.CONCORDIUM_AGENT_TOKEN_ID ?? '',
+    explorerBase:
+      process.env.CONCORDIUM_EXPLORER_BASE ?? 'https://ccdexplorer.io/testnet',
+  },
+  identity: {
+    cacheTtlSeconds: Number(process.env.IDENTITY_CACHE_TTL_SECONDS ?? 600),
+  },
+  rateLimits: {
+    verifiedAgentPerMin: Number(
+      process.env.RATE_LIMIT_VERIFIED_AGENT_PER_MIN ?? 30,
+    ),
   },
 });

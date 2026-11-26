@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AppConfiguration, Network, NetworkConfig } from './configuration';
+import type {
+  AppConfiguration,
+  ConcordiumConfig,
+  Network,
+  NetworkConfig,
+} from './configuration';
 
 @Injectable()
 export class AppConfigService {
@@ -107,5 +112,27 @@ export class AppConfigService {
   /** Fixed USD price per /v1/analyze/* endpoint, keyed by endpoint name. */
   get analyzePrices(): Record<string, number> {
     return this.configService.get('analyzePrices', { infer: true });
+  }
+
+  /** True only when CONCORDIUM_ENABLED=true; every Concordium feature checks this. */
+  get concordiumEnabled(): boolean {
+    return this.configService.get('concordium', { infer: true }).enabled;
+  }
+
+  /**
+   * Concordium settings, including the two signing keys. Only the Concordium
+   * adapters may read the keys; never log or return this object.
+   */
+  get concordium(): ConcordiumConfig {
+    return this.configService.get('concordium', { infer: true });
+  }
+
+  get identityCacheTtlSeconds(): number {
+    return this.configService.get('identity', { infer: true }).cacheTtlSeconds;
+  }
+
+  get verifiedAgentRateLimitPerMin(): number {
+    return this.configService.get('rateLimits', { infer: true })
+      .verifiedAgentPerMin;
   }
 }

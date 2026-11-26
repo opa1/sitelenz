@@ -1,0 +1,162 @@
+import { envValidationSchema } from './env.validation';
+import {
+  CONCORDIUM_MAINNET_NETWORK_ID,
+  CONCORDIUM_TESTNET_NETWORK_ID,
+} from './configuration';
+
+// Public testnet addresses (the registry admin and a sample), used only for
+// their shape - env validation never contacts a node.
+const ACCOUNT_A = '3whdieGHx43KKRwQYbC5pAUdmWZ61B7yreNRU9i36MtdCvajR8';
+const ACCOUNT_B = '4FmiTW2L4RvCsSVTjFAavYvrgnPLGNj43eiwPYmbhNqtAcMbWW';
+const KEY_A = 'a'.repeat(64);
+const KEY_B = 'b'.repeat(64);
+
+/** The minimum env the app needed before Concordium existed. */
+const baseEnv = (): Record<string, string> => ({
+  NETWORK: 'testnet',
+  TESTNET_ALGORAND_NODE_URL: 'https://testnet-api.algonode.cloud',
+  TESTNET_PAY_TO_ADDRESS: 'X'.repeat(58),
+  TESTNET_USDC_ASSET_ID: '10458941',
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+  REDIS_URL: 'redis://localhost:6379',
+  CLOUDINARY_CLOUD_NAME: 'c',
+  CLOUDINARY_API_KEY: 'k',
+  CLOUDINARY_API_SECRET: 's',
+  GROQ_API_KEY: 'g',
+  WEBHOOK_SECRET: 'w',
+  ANALYZE_PRICE_TECHNOLOGY: '0.01',
+  ANALYZE_PRICE_SEO: '0.01',
+  ANALYZE_PRICE_SECURITY: '0.01',
+  ANALYZE_PRICE_BUSINESS: '0.01',
+  ANALYZE_PRICE_UX_ACCESSIBILITY: '0.01',
+  ANALYZE_PRICE_SCREENSHOTS: '0.01',
+  ANALYZE_PRICE_PERFORMANCE: '0.02',
+  ANALYZE_PRICE_AI_SUMMARY: '0.05',
+  ANALYZE_PRICE_STANDARD: '0.40',
+  ANALYZE_PRICE_FULL: '0.80',
+});
+
+const concordiumEnv = (): Record<string, string> => ({
+  ...baseEnv(),
+  CONCORDIUM_ENABLED: 'true',
+  CONCORDIUM_NETWORK: CONCORDIUM_TESTNET_NETWORK_ID,
+  CONCORDIUM_SITELENZ_ACCOUNT: ACCOUNT_A,
+  CONCORDIUM_SITELENZ_KEY: KEY_A,
+  CONCORDIUM_SPONSOR_ACCOUNT: ACCOUNT_B,
+  CONCORDIUM_SPONSOR_KEY: KEY_B,
+  CONCORDIUM_PRICE_UNITS_PER_USD: '1000000',
+  CONCORDIUM_MAX_TIMEOUT_SECONDS: '60',
+  CONCORDIUM_SPONSOR_MIN_BALANCE_CCD: '50',
+});
+
+const validate = (env: Record<string, string>) => {
+  const result = envValidationSchema.validate(env, { abortEarly: false });
+  return {
+    error: result.error,
+    value: result.value as Record<string, unknown>,
+  };
+};
+
+describe('env validation: Concordium', () => {
+  it('boots with the flag absent and no Concordium keys', () => {
+    const { error, value } = validate(baseEnv());
+    expect(error).toBeUndefined();
+    expect(value.CONCORDIUM_ENABLED).toBe(false);
+  });
+
+  it('boots with the flag false even if some keys are present or blank', () => {
+    const { error } = validate({
+      ...baseEnv(),
+      CONCORDIUM_ENABLED: 'false',
+      CONCORDIUM_SITELENZ_ACCOUNT: '',
+    });
+    expect(error).toBeUndefined();
+  });
+
+  it('treats a blank CONCORDIUM_ENABLED= line as off', () => {
+    const { error } = validate({ ...baseEnv(), CONCORDIUM_ENABLED: '' });
+    expect(error).toBeUndefined();
+  });
+
+  it('accepts a complete testnet configuration', () => {
+    const { error, value } = validate(concordiumEnv());
+    expect(error).toBeUndefined();
+    expect(value.CONCORDIUM_GRPC_HOST).toBe('grpc.testnet.concordium.com');
+    expect(value.CONCORDIUM_GRPC_PORT).toBe(20000);
+    expect(value.CONCORDIUM_ASSET).toBe('CCD');
+  });
+
+  it.each([
+    'CONCORDIUM_NETWORK',
+    'CONCORDIUM_SITELENZ_ACCOUNT',
+    'CONCORDIUM_SITELENZ_KEY',
+    'CONCORDIUM_SPONSOR_ACCOUNT',
+    'CONCORDIUM_SPONSOR_KEY',
+    'CONCORDIUM_PRICE_UNITS_PER_USD',
+    'CONCORDIUM_MAX_TIMEOUT_SECONDS',
+    'CONCORDIUM_SPONSOR_MIN_BALANCE_CCD',
+  ])('fails clearly when enabled and %s is missing', (key) => {
+    const env = concordiumEnv();
+    delete env[key];
+    const { error } = validate(env);
+    expect(error).toBeDefined();
+    expect(error!.message).toContain(key);
+    expect(error!.message).toContain('required');
+  });
+
+  it('fails when the sponsor account equals the SiteLenz account', () => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_SPONSOR_ACCOUNT: ACCOUNT_A,
+    });
+    expect(error).toBeDefined();
+    expect(error!.message).toContain('must differ');
+  });
+
+  it('rejects the mainnet network id', () => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_NETWORK: CONCORDIUM_MAINNET_NETWORK_ID,
+    });
+    expect(error).toBeDefined();
+    expect(error!.message).toContain('CONCORDIUM_NETWORK');
+  });
+
+  it('rejects any other network id', () => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_NETWORK: 'ccd:00000000000000000000000000000000',
+    });
+    expect(error).toBeDefined();
+  });
+
+  it.each(['5', '0', '-1', '60.5', 'abc'])(
+    'rejects CONCORDIUM_MAX_TIMEOUT_SECONDS=%s',
+    (value) => {
+      const { error } = validate({
+        ...concordiumEnv(),
+        CONCORDIUM_MAX_TIMEOUT_SECONDS: value,
+      });
+      expect(error).toBeDefined();
+      expect(error!.message).toContain('CONCORDIUM_MAX_TIMEOUT_SECONDS');
+    },
+  );
+
+  it('accepts CONCORDIUM_MAX_TIMEOUT_SECONDS=6 (smallest integer above 5)', () => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_MAX_TIMEOUT_SECONDS: '6',
+    });
+    expect(error).toBeUndefined();
+  });
+
+  it('rejects malformed keys and addresses without echoing the key', () => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_SITELENZ_KEY: 'not-a-hex-key-1234',
+    });
+    expect(error).toBeDefined();
+    expect(error!.message).toContain('CONCORDIUM_SITELENZ_KEY');
+    expect(error!.message).not.toContain('not-a-hex-key-1234');
+  });
+});

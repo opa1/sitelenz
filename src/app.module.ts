@@ -2,7 +2,8 @@ import { Module } from '@nestjs/common';
 import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { ConfigModule } from './config';
+import { ConfigModule, isConcordiumEnabled } from './config';
+import { ConcordiumModule } from './concordium/concordium.module';
 import { CommonModule } from './common/common.module';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { BrowserModule } from './common/browser/browser.module';
@@ -48,6 +49,9 @@ import { StorageModule } from './storage/storage.module';
     FullAnalyzeModule,
     AiModule,
     StorageModule,
+    // Concordium (hackathon, testnet) exists only when CONCORDIUM_ENABLED=true;
+    // with the flag off this adds nothing and the app is unchanged.
+    ...(isConcordiumEnabled() ? [ConcordiumModule] : []),
     // Two named tiers, one shared global guard (see the module-level
     // ThrottlerGuard docs - @nestjs/throttler's ThrottlerModule is @Global(),
     // so a second forRoot() call scoped to a feature module would collide
