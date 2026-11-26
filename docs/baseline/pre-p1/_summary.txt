@@ -1,0 +1,9 @@
+v1-analyze	GET /v1/analyze	200	3023 bytes
+well-known-x402	GET /.well-known/x402	200	5210 bytes
+health	GET /health	200	127 bytes
+root	GET /	200	614 bytes
+llms-txt	GET /llms.txt	200	2816 bytes
+well-known-ai-plugin	GET /.well-known/ai-plugin.json	200	1197 bytes
+well-known-agent	GET /.well-known/agent.json	200	954 bytes
+well-known-agent-card	GET /.well-known/agent-card.json	200	954 bytes
+well-known-mcp	GET /.well-known/mcp.json	200	1617 bytes
