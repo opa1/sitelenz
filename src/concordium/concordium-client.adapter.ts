@@ -40,6 +40,10 @@ const DEFAULT_FINALIZATION_TIMEOUT_MS = 60_000;
  * Status: written from the type declarations. Read-only calls are exercised by
  * scripts/concordium-smoke.cjs; submitRegisterData is NOT exercised live until
  * P4, when Account A is funded and an anchor is sent.
+ *
+ * JEST: ALWAYS mock this module (`jest.mock` with a factory). The lazy
+ * `import()` fails under Jest without `--experimental-vm-modules`
+ * (ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG).
  */
 @Injectable()
 export class ConcordiumClientAdapter {
@@ -133,7 +137,7 @@ export class ConcordiumClientAdapter {
    * Reads a transaction back by hash. Returns `undefined` when the node does
    * not know the hash. Used by the verification flow in P4.
    *
-   * UNVERIFIED until P4: the exact encoding of `dataRegistered.data` (raw hex
+   * UNVERIFIED until P4:the exact encoding of `dataRegistered.data` (raw hex
    * vs length-prefixed) is only known from the type (`HexString`); P4 confirms
    * it against a real anchor transaction.
    */

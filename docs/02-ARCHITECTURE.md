@@ -93,5 +93,6 @@ Read `agent-card/sitelenz.agent-card.json` once as a Buffer and send it unchange
 
 ## Testing approach
 - Unit tests mock the adapters (`jest.mock`) [C34].
+- `concordium-client.adapter.ts` and `facilitator.adapter.ts` MUST ALWAYS be mocked in Jest, with a `jest.mock` factory. Their lazy `import()` fails under Jest without `--experimental-vm-modules` (`ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG`, reproduced 2026-11-26 on Jest 30.4.1). We do not enable that flag.
 - `scripts/concordium-smoke.cjs` runs under plain Node 22 and inside the `node:24` image: loads the packages, queries the testnet node, prints balances of A and B (never keys).
 - Live testnet checks are manual steps listed in `06-TESTING.md`.

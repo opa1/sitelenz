@@ -36,6 +36,10 @@ const MAX_EXPIRY_OFFSET_SECONDS = 600;
  *
  * Status: typed skeleton. NOT wired into the resource server in P1 and not
  * exercised live: that is P2 (it needs funded accounts and the guard changes).
+ *
+ * JEST: ALWAYS mock this module (`jest.mock` with a factory). The lazy
+ * `import()` fails under Jest without `--experimental-vm-modules`
+ * (ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG).
  */
 @Injectable()
 export class FacilitatorAdapter {
