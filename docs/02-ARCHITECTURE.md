@@ -91,6 +91,8 @@ SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET ..
 ### Agent Card serving
 Read `agent-card/sitelenz.agent-card.json` once as a Buffer and send it unchanged with `content-type: application/json`. No JSON parse or stringify. HTTP compression should be decoded by the verifier before hashing, but that is UNVERIFIED: P3 must confirm `verify_agent_card` returns `match: true` against the live URL, and disable compression on that route if it does not.
 
+The card bytes must never be line-ending converted (`.gitattributes` marks `agent-card/**` as `-text`), because verification hashes the served bytes and a single LF/CRLF change breaks the match.
+
 ## Testing approach
 - Unit tests mock the adapters (`jest.mock`) [C34].
 - `concordium-client.adapter.ts` and `facilitator.adapter.ts` MUST ALWAYS be mocked in Jest, with a `jest.mock` factory. Their lazy `import()` fails under Jest without `--experimental-vm-modules` (`ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG`, reproduced 2026-11-26 on Jest 30.4.1). We do not enable that flag.
