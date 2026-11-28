@@ -20,6 +20,16 @@ Scope decision: **F5 is cut to payer recording only.** There is no P6 phase.
 
 In both cases the caller is charged and gets no job. Fixed on `feat/concordium` only, in commit `bfc9a3f` (verify, then validate route and body, then settle). A hotfix needs that order change in `src/x402/x402.guard.ts`, the shared `src/common/pipes/validation-pipe.ts` and its use in `src/main.ts`, with the regression tests, without the Concordium code. Needs Daniel's approval; nothing goes to `main` before then.
 
+## Privacy: results are readable by anyone who has the job id (decision needed)
+
+Checked 28 Nov 2026. Behaviour not changed; Daniel decides.
+
+- **On `main` today:** `GET /v1/analyze/{name}/{id}` and `.../{id}/result` need no payment, key or other proof; only the global rate limit applies. `POST .../{id}/retry` is also free for a failed job. The job id is the only secret. It is a random ULID returned to the payer, and `main` has no route that lists job ids. The result route does not check that `{name}` matches the job's endpoint.
+- **On `feat/concordium`:** `GET /v1/payments/concordium/{txHash}` returns the job id for a payment. Transaction hashes are public: anyone watching account A on the explorer can list every payment to SiteLenz. So **every Concordium-paid result is effectively public** to anyone who sees the transaction. Reproduced locally: transaction hash to job id to full result, with no credentials. Algorand payments are not exposed this way.
+- **Planned for P4:** the anchor payload `sitelenz:v1:<jobId>:<hash>` (C60) writes the job id on chain, which exposes it again even without the status route.
+
+Options, none applied: accept it and say so to buyers; require the status route to prove control of the paying account (a signed message); drop the job id from the status route and from the anchor payload; or protect the result routes with a per-job secret.
+
 ## Office hours, Tue 24 Nov 15:00 UTC (one at a time)
 
 | ID | Question | Why |
