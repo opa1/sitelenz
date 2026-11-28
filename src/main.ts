@@ -11,6 +11,8 @@ import fastifyStatic from '@fastify/static';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { createValidationPipe } from './common/pipes/validation-pipe';
+import { isConcordiumEnabled } from './config/configuration';
+import { documentConcordiumPendingResponse } from './payments/concordium-openapi';
 
 const processLogger = new Logger('Process');
 
@@ -53,6 +55,8 @@ async function bootstrap() {
     .addServer('https://api.sitelenz.online')
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
+  // With Concordium on, paid routes can also answer 202.
+  if (isConcordiumEnabled()) documentConcordiumPendingResponse(document);
   SwaggerModule.setup('docs', app, document, {
     customSiteTitle: 'SiteLenz - Website Intelligence API',
     customfavIcon: '/logo.png',
@@ -69,6 +73,8 @@ async function bootstrap() {
       'X-Payment',
       'PAYMENT-SIGNATURE',
       'Authorization',
+      // The status token of an unconfirmed Concordium payment.
+      ...(isConcordiumEnabled() ? ['X-Status-Token'] : []),
     ],
     // PAYMENT-REQUIRED (402 challenge) and PAYMENT-RESPONSE (settlement
     // receipt on success) are response headers a browser-based payer reads

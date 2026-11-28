@@ -102,8 +102,13 @@ async function payOnce(endpoint, option, paidFetch) {
   const receiptHeader = response.headers.get('payment-response');
   if (response.status === 202) {
     const pending = JSON.parse(text);
+    // The token is shown once and is the only way to the job id: print it for
+    // the buyer, who is the person running this script.
+    const next = pending.statusToken
+      ? `curl -H "X-Status-Token: ${pending.statusToken}" ${api}${pending.jobStatusUrl}`
+      : `check ${api}${pending.statusUrl}`;
     throw new Error(
-      `${endpoint}: payment submitted but not confirmed. Do NOT pay again; check ${api}${pending.statusUrl}`,
+      `${endpoint}: payment submitted but not confirmed. Do NOT pay again; ${next}`,
     );
   }
   if (!response.ok || !receiptHeader) {

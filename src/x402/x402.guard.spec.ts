@@ -13,6 +13,7 @@ import type { UrlValidatorService } from '../common/utils/url-validator.service'
 import type { FacilitatorAdapter } from '../concordium/facilitator.adapter';
 import type { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import { announceSubmission } from '../concordium/submission-context';
+import { hashStatusToken } from '../concordium/status-token';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
 import { getPaymentRecord } from './payment-record';
 import { createResourceServer } from './x402-resource-server.factory';
@@ -559,6 +560,7 @@ describe('X402Guard with Concordium', () => {
         webhookUrl: null,
         offer: accepts[1],
         expiresAt: new Date(2_000_000_000_000),
+        statusTokenHash: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
       });
     });
 
@@ -588,6 +590,69 @@ describe('X402Guard with Concordium', () => {
         statusUrl: '/v1/payments/concordium/ccd-tx',
       });
       expect(getPaymentRecord(request)).toBeUndefined();
+    });
+
+    const timeout = async () => {
+      await announceSubmission('ccd-tx');
+      return {
+        success: false,
+        errorReason: 'finalization_failed: timeout',
+        transaction: 'ccd-tx',
+        network: CCD,
+      };
+    };
+    type Body = Record<string, string | undefined>;
+
+    it('returns a status token once and stores only its hash', async () => {
+      const { guard, concordium, store, accepts } = await pay();
+      concordium.settle.mockImplementation(timeout);
+
+      const body = (await pendingBody(
+        call(guard, paymentFor(accepts[1])).result,
+      )) as Body;
+
+      expect(body.statusToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(body.jobStatusUrl).toBe('/v1/payments/concordium/ccd-tx/job');
+      expect(body).not.toHaveProperty('analyzeJobId');
+      const stored = store.record.mock.calls[0][0] as unknown as Body;
+      expect(stored.statusTokenHash).toBe(hashStatusToken(body.statusToken!));
+      expect(JSON.stringify(stored)).not.toContain(body.statusToken);
+    });
+
+    it('gives each payment request a different token', async () => {
+      const tokens: (string | undefined)[] = [];
+      for (let i = 0; i < 2; i++) {
+        const { guard, concordium, accepts } = await pay();
+        concordium.settle.mockImplementation(timeout);
+        const body = (await pendingBody(
+          call(guard, paymentFor(accepts[1])).result,
+        )) as Body;
+        tokens.push(body.statusToken);
+      }
+      expect(tokens[0]).not.toBe(tokens[1]);
+    });
+
+    it('gives a repeat of the same payment no token and no job id', async () => {
+      const { guard, concordium, store, accepts } = await pay();
+      concordium.settle.mockImplementation(timeout);
+      await pendingBody(call(guard, paymentFor(accepts[1])).result);
+      // The job exists by now; a replay must still learn nothing about it.
+      store.find.mockResolvedValue({
+        status: 'completed',
+        analyzeJobId: 'sl_aj_secret',
+      } as never);
+
+      const body = await pendingBody(
+        call(guard, paymentFor(accepts[1])).result,
+      );
+
+      expect(body).toStrictEqual({
+        status: 'completed',
+        txHash: 'ccd-tx',
+        statusUrl: '/v1/payments/concordium/ccd-tx',
+        message:
+          'This payment was already submitted. Do not pay again; check statusUrl.',
+      });
     });
 
     it('does not submit when the payment cannot be recorded', async () => {

@@ -28,6 +28,7 @@ const payment = (
   status: 'pending',
   analyzeJobId: null,
   failureReason: null,
+  statusTokenHash: null,
   lastCheckedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),

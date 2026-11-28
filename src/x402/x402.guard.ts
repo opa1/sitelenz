@@ -18,6 +18,7 @@ import type {
 } from '@x402/core/types';
 import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import { runWithSubmissionListener } from '../concordium/submission-context';
+import { createStatusToken } from '../concordium/status-token';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
 import { toAtomicAmount } from './atomic-amount';
 import { createValidationPipe } from '../common/pipes/validation-pipe';
@@ -255,6 +256,12 @@ export class X402Guard implements CanActivate {
     // For Concordium, the transaction is persisted before it is submitted, so
     // an unconfirmed settlement is finished later by the reconciler.
     let recordedTx: string | undefined;
+    // Goes back to the caller only if THIS request recorded the payment. A
+    // repeat of someone else's signed transaction never gets one.
+    const statusToken = createStatusToken();
+    let ownsRecord = false;
+    const pending = (txHash: string) =>
+      this.pending(txHash, ownsRecord ? statusToken.token : undefined);
     const settle = () =>
       this.resourceServer.settlePayment(paymentPayload, matched);
     const settleResult = await (
@@ -266,8 +273,10 @@ export class X402Guard implements CanActivate {
               requirements: matched,
               payload: paymentPayload,
               payer: verifyResult.payer,
+              statusTokenHash: statusToken.hash,
             });
             recordedTx = txHash;
+            ownsRecord ||= outcome === 'created';
             // Never submit a recorded transaction a second time.
             if (outcome === 'exists') {
               throw new Error('payment_already_recorded');
@@ -275,7 +284,7 @@ export class X402Guard implements CanActivate {
           }, settle)
         : settle()
     ).catch(async (error: unknown) => {
-      if (recordedTx) throw await this.pending(recordedTx);
+      if (recordedTx) throw await pending(recordedTx);
       throw error;
     });
     if (!settleResult.success) {
@@ -283,7 +292,7 @@ export class X402Guard implements CanActivate {
         this.logger.warn(
           `Concordium settlement not confirmed: tx=${recordedTx} reason=${settleResult.errorReason ?? 'unknown'}`,
         );
-        throw await this.pending(recordedTx);
+        throw await pending(recordedTx);
       }
       throw new X402PaymentRequiredException(
         await this.resourceServer.createPaymentRequiredResponse(
@@ -353,6 +362,7 @@ export class X402Guard implements CanActivate {
       requirements: PaymentRequirements;
       payload: PaymentPayload;
       payer: string | undefined;
+      statusTokenHash: string;
     },
   ): Promise<'created' | 'exists'> {
     const store = this.concordiumPayments;
@@ -377,6 +387,7 @@ export class X402Guard implements CanActivate {
           typeof body?.webhookUrl === 'string' ? body.webhookUrl : null,
         offer: { ...payment.requirements },
         expiresAt: new Date(expiry * 1000),
+        statusTokenHash: payment.statusTokenHash,
       });
     } catch (error) {
       this.logger.error(
@@ -390,17 +401,27 @@ export class X402Guard implements CanActivate {
   /** The 202 answer for a recorded payment that is not confirmed. */
   private async pending(
     txHash: string,
+    statusToken: string | undefined,
   ): Promise<ConcordiumPaymentPendingException> {
+    const statusUrl = `/v1/payments/concordium/${txHash}`;
     const record = await this.concordiumPayments
       ?.find(txHash)
       .catch(() => null);
     return new ConcordiumPaymentPendingException({
       status: record?.status ?? 'pending',
       txHash,
-      statusUrl: `/v1/payments/concordium/${txHash}`,
-      analyzeJobId: record?.analyzeJobId ?? null,
-      message:
-        'Payment submitted but not confirmed yet. Do not pay again; check statusUrl.',
+      statusUrl,
+      ...(statusToken
+        ? {
+            statusToken,
+            jobStatusUrl: `${statusUrl}/job`,
+            message:
+              'Payment submitted but not confirmed yet. Do not pay again. Keep statusToken (shown only once) and send it as X-Status-Token to jobStatusUrl for the job id.',
+          }
+        : {
+            message:
+              'This payment was already submitted. Do not pay again; check statusUrl.',
+          }),
     });
   }
 

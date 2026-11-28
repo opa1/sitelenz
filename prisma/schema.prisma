@@ -123,6 +123,8 @@ model ConcordiumPayment {
   // Set once, in the same database transaction that creates the job.
   analyzeJobId  String?                 @unique
   failureReason String?
+  // SHA-256 of the secret returned in the 202 answer; the token is not stored.
+  statusTokenHash String?
   lastCheckedAt DateTime?
   createdAt     DateTime                @default(now())
   updatedAt     DateTime                @updatedAt
