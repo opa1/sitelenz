@@ -37,9 +37,9 @@ const DEFAULT_FINALIZATION_TIMEOUT_MS = 60_000;
  *  - `client.waitForTransactionFinalization(hash, timeoutMs)` grpc/GRPCClient.d.ts:302
  *  - `client.getBlockItemStatus(hash)`                        grpc/GRPCClient.d.ts:94
  *
- * Status: written from the type declarations. Read-only calls are exercised by
- * scripts/concordium-smoke.cjs; submitRegisterData is NOT exercised live until
- * P4, when Account A is funded and an anchor is sent.
+ * Status: submitRegisterData, waitForFinalization and getTransaction were
+ * exercised live on testnet on 2026-11-28 by scripts/registerdata-probe.cjs
+ * (tx fe62cb5979bd380503daece37a7526e35535b04ac297a846557137153a4fe8ad).
  *
  * JEST: ALWAYS mock this module (`jest.mock` with a factory). The lazy
  * `import()` fails under Jest without `--experimental-vm-modules`
@@ -137,9 +137,9 @@ export class ConcordiumClientAdapter {
    * Reads a transaction back by hash. Returns `undefined` when the node does
    * not know the hash. Used by the verification flow in P4.
    *
-   * UNVERIFIED until P4:the exact encoding of `dataRegistered.data` (raw hex
-   * vs length-prefixed) is only known from the type (`HexString`); P4 confirms
-   * it against a real anchor transaction.
+   * `registeredDataHex` is the RAW hex of the registered bytes, with no length
+   * prefix (measured on testnet, 2026-11-28). `DataBlob.toJSON()`/`fromJSON()`
+   * use a 2-byte length prefix, so do not decode it with those.
    */
   async getTransaction(txHash: string): Promise<ChainTransaction | undefined> {
     const sdk = await this.sdk();
