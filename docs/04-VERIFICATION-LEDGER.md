@@ -1,4 +1,21 @@
-# 04 - Verification Ledger
+
+
+## P1 findings
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C80 | Key format: the Wallet for Web private key, as put in `.env`, is 64 hex characters (Ed25519) and `buildBasicAccountSigner` accepts it as is. For A and B, a message signed with the key verified against the on-chain credentials. | VERIFIED | S21 |
+| C81 | Accounts A, B, C and D each have 1 credential with 1 key, account threshold 1 and credential signature threshold 1, so one key signs for the account. | VERIFIED (28 Nov 2026) | S21 |
+| C82 | `getBlockItemStatus` returns `dataRegistered.data` as the RAW hex of the registered bytes, with no length prefix. `DataBlob.toJSON()` and `fromJSON()` do use a 2-byte length prefix, so verification must not decode with them. | VERIFIED | S21, S15 |
+| C83 | RegisterData through the client adapter: submit 304 ms, finalized 5.7 s after submit (one sample). Account A pays; its balance fell by exactly the fee. | VERIFIED | S21 |
+| C84 | Under Jest, the lazy `import()` in both Concordium adapters fails with `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG`. Both adapters must be mocked. | VERIFIED | S21 |
+
+## Go-live items
+
+| ID | Item | Status | Source |
+|---|---|---|---|
+| C85 | Review before mainnet: `uuid@8.3.2`, pulled in by `@concordium/web-sdk@12.0.3`, has the moderate advisory GHSA-w5hq-g745-h8pq (missing buffer bounds check in v3/v5/v6 when `buf` is passed). It is the only new advisory the Concordium packages add; npm reported no fix on 26 Nov 2026. No import of `uuid` was found in the SDK `lib` files (source maps and minified bundles not searched). | OPEN | S21, https://github.com/advisories/GHSA-w5hq-g745-h8pq || C79 | TypeScript resolves the package subpath exports. `tsconfig.json` has `module` and `moduleResolution` set to `nodenext` (TypeScript 5.9.3); imports of all three `@x402/concordium` subpaths, the web SDK and `canonicalize` type-check, compile and load in plain Node. | VERIFIED | S21 || C78 | The GET 402 probe exists on all 10 analyze controllers: each returned 402 locally, as did the bodyless POST (`docs/baseline/`). | VERIFIED | S21 || C76 | Dockerfile uses `node:24-bookworm-slim` in all stages, with no patch pin (24.22.3 on 28 Nov 2026). Local dev Node is 22.23.2. | VERIFIED | S16, S21 || C59 | RegisterData stores an arbitrary byte array, max 256 bytes (SDK throws above that). A 39-byte payload was accepted and finalized on testnet. | VERIFIED | S15, S21 || C29b | Testnet fees. Measured: one RegisterData with a 39-byte payload cost 4.054487 CCD (502 energy), tx `fe62cb5979bd380503daece37a7526e35535b04ac297a846557137153a4fe8ad`. A longer anchor payload (C60) will use more energy. Sponsored transfer: third parties report about 4.7 to 4.9 CCD; not yet measured by us. | VERIFIED (RegisterData); VERIFIED-3P (sponsored transfer) | S21, S17. Measure the transfer in P2, the anchor in P4. || C28 | Faucet amount: 20,000 CCD per account. Four new accounts each held exactly 20,000 CCD on chain after one faucet request. (The 2,000 CCD docs page did not match.) | VERIFIED (28 Nov 2026) | S21, S13 |
+| S21 | Our own P1 checks in this repo and on Concordium testnet, 23 to 28 Nov 2026: `scripts/concordium-smoke.cjs`, `scripts/registerdata-probe.cjs`, `tsc`, Jest, `npm audit --omit=dev` |# 04 - Verification Ledger
 
 Every factual claim the pack relies on is listed here with its status and source. Other files reference claims by ID (for example `[C12]`).
 
