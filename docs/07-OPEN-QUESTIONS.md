@@ -35,7 +35,11 @@ Decided and done:
 
 Unchanged:
 - The free result routes (same as `main`). Job ids are unguessable [C92]; anyone given one can read the result. `POST .../{id}/retry` is free for a failed job, and the result route does not check that `{name}` matches the job.
-- Accepted limit: a buyer whose connection drops before the 202 arrives has no token and cannot fetch the job id; only a `webhookUrl` delivers it.
+
+### Known limitation: a lost 202 (accepted for the hackathon)
+A buyer who loses the connection before the 202 arrives has no status token and **cannot recover the job id, except through a webhook**: if the request carried a `webhookUrl`, the completion notice reaches it. The payment is still honoured (the reconciler creates and runs the job), and the public status route still shows `completed`. Repeating the same payment returns neither the job id nor a new token.
+
+Post-hackathon option, not built: a payer-signed status lookup, where the buyer proves control of the paying account by signing a challenge and gets the job id for its own payment.
 
 ## Office hours, Tue 24 Nov 15:00 UTC (one at a time)
 
