@@ -3,6 +3,7 @@
 ## Production safety
 1. Branch `feat/concordium` only. Never commit to `main`. Never push, merge or deploy without Daniel's explicit approval.
 2. With `CONCORDIUM_ENABLED=false`, behaviour is identical to `main`: every test, endpoint, price, 402 body, webhook and discovery file.
+   - **Approved exception (Daniel, 28 Nov 2026): the charge-then-refuse fix** (commit `bfc9a3f`). It changes the behaviour of PAID requests only, on both networks and with the flag off: the payment is verified, then the route and body are validated, then it is settled. A paid request with an invalid body, and a paid `GET` or `HEAD`, are refused without being charged (and without a `PAYMENT-RESPONSE` header); a bad payment is answered 402 even when the body is also invalid. **Unpaid 402 responses stay byte-identical** (`docs/baseline/`).
 3. Production stays Algorand mainnet with Concordium off. Demo runs on a separate staging deployment.
 4. Migrations are additive only: new nullable columns or new tables.
 5. Algorand x402 code paths: only add Concordium as an extra option. Keep the 402-first rule (unpaid request, even with no body, gets 402 before validation).
