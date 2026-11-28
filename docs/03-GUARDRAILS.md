@@ -12,7 +12,7 @@
 
 ### Branch and deploy isolation (permanent)
 - **Branch.** All Concordium work lives on `feat/concordium` only. Never commit, merge, rebase onto, cherry-pick into, or push to `main`. `main` is live production with real users.
-- **Staging.** The feature is deployed separately from production: `feat/concordium` deploys to `testnet.sitelenz.online` as its own service, with its own env file, database, Redis prefix and port. It never touches the production service, env, database or workflow.
+- **Staging.** The feature is deployed separately from production: `feat/concordium` deploys to `staging.sitelenz.online` as its own service, with its own env file, database, Redis prefix and port. It never touches the production service, env, database or workflow.
 - **Merge.** `feat/concordium` merges to `main` only after Daniel approves the mainnet go-live, through a reviewed PR, never directly. Until then, nothing on this branch is pushed without Daniel's explicit approval.
 
 ## Correctness

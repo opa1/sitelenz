@@ -2,7 +2,7 @@
 
 ## Principles
 - Additive, behind `CONCORDIUM_ENABLED` (default `false`). With it off, the app behaves exactly as today.
-- Production: Algorand mainnet, Concordium off. Staging (`testnet.sitelenz.online`, D3): Algorand testnet + Concordium testnet.
+- Production: Algorand mainnet, Concordium off. Staging (`staging.sitelenz.online`, D3): Algorand testnet + Concordium testnet.
 - No x402 upgrade. Add `@x402/concordium@2.24.0` to match the installed `@x402/core@2.24.0` [C30].
 - All Concordium SDK use sits behind small adapter services, so Jest mocks them [C34].
 
@@ -24,7 +24,7 @@ Staging is a separate deployment on the production VM. It never touches the prod
 | Compose | Its own compose project, file and directory (e.g. `/opt/apps/sitelenz-testnet/`), with its own container name. Not a service in `deploy/compose.yml`, which the production workflow syncs to the server. `deploy/scripts/deploy.sh` is production only. |
 | Database | Its own database and role in the shared Postgres, with no rights on the production database. Not a schema. Migrations run with the staging env only. |
 | Redis | Its own `REDIS_KEY_PREFIX`, different from production's. The queue connection is the app's only Redis connection and uses this prefix. |
-| Port and routing | Its own `127.0.0.1` port, confirmed free on the server first. DNS and a Caddy block for `testnet.sitelenz.online`; reloading Caddy is the one step that touches shared infrastructure. |
+| Port and routing | Its own `127.0.0.1` port, confirmed free on the server first. DNS and a Caddy block for `staging.sitelenz.online`; reloading Caddy is the one step that touches shared infrastructure. |
 | Env and secrets | Its own env file, `WEBHOOK_SECRET`, Groq API key and Cloudinary folder. Algorand testnet and Concordium testnet only. |
 | Limits | CPU and memory limits in the staging compose file, sized after checking the server's capacity (Chromium runs on the same VM). |
 | Images | Built on the server from a source archive (`git -c core.autocrlf=false archive`, so no line endings are rewritten), targets `production` and `migrator`, with staging-only image names. No push is needed. |
