@@ -1,0 +1,188 @@
+name: Build check (feat/concordium)
+
+# Proves the image builds, migrates and boots. It deploys nothing, pushes no
+# image and uses no secret. Every value below is public or generated for the run.
+on:
+  push:
+    branches: [feat/concordium]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # Throwaway services, gone when the job ends. Redis too: the app needs it.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: check
+          POSTGRES_PASSWORD: check
+          POSTGRES_DB: check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U check -d check" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://check:check@localhost:5432/check
+      CARD: agent-card/sitelenz.agent-card.json
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the production image
+        run: docker build --target production -t check-api .
+
+      - name: Build the migrator image
+        run: docker build --target migrator -t check-migrator .
+
+      - name: The image holds the committed agent card
+        run: |
+          expected=$(sha256sum "$CARD" | cut -d' ' -f1)
+          inside=$(docker run --rm --entrypoint sha256sum check-api "$CARD" | cut -d' ' -f1)
+          test "$inside" = "$expected"
+
+      - name: Run migrations from the image
+        run: docker run --rm --network host -e DATABASE_URL check-migrator
+
+      # The Algorand settings and prices are read from the saved baseline, so
+      # the flag-off output can be compared with it byte for byte.
+      - name: Write the settings
+        run: |
+          base=docs/baseline
+          pay_to=$(jq -r '.accepts[0].payTo' "$base/402-technology.json")
+          asset=$(jq -r '.accepts[0].asset' "$base/402-technology.json")
+          {
+            echo "NETWORK=testnet"
+            echo "TESTNET_ALGORAND_NODE_URL=https://testnet-api.algonode.cloud"
+            echo "TESTNET_X402_FACILITATOR_URL=https://facilitator.goplausible.xyz"
+            echo "TESTNET_PAY_TO_ADDRESS=$pay_to"
+            echo "TESTNET_USDC_ASSET_ID=$asset"
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "REDIS_URL=redis://localhost:6379"
+            echo "REDIS_KEY_PREFIX=build-check"
+            echo "CLOUDINARY_CLOUD_NAME=dummy"
+            echo "CLOUDINARY_API_KEY=dummy"
+            echo "CLOUDINARY_API_SECRET=dummy"
+            echo "GROQ_API_KEY=dummy"
+            echo "WEBHOOK_SECRET=dummy"
+            for name in technology seo security business ux-accessibility screenshots performance ai-summary standard full; do
+              var=ANALYZE_PRICE_$(echo "$name" | tr 'a-z-' 'A-Z_')
+              usd=$(jq -r '.accepts[0].amount' "$base/402-$name.json" | awk '{ printf "%.6f", $1 / 1000000 }')
+              echo "$var=$usd"
+            done
+          } > off.env
+
+          # Dummy testnet values: addresses made from the hash of a label
+          # (nobody holds them) and random keys that can sign for neither.
+          {
+            cat off.env
+            echo "CONCORDIUM_ENABLED=true"
+            echo "PUBLIC_BASE_URL=https://staging.sitelenz.online"
+            echo "CONCORDIUM_NETWORK=ccd:4221332d34e1694168c2a0c0b3fd0f27"
+            echo "CONCORDIUM_SITELENZ_ACCOUNT=3atXGbMAajaKDQRFdmc5qbqc921Gw1LKtBDcKWdq7cysHNoend"
+            echo "CONCORDIUM_SITELENZ_KEY=$(openssl rand -hex 32)"
+            echo "CONCORDIUM_SPONSOR_ACCOUNT=3dGXNREt7RGqYXAMxYM7MK8EKVuHmDyzXHGpt6gcLHXszZACkp"
+            echo "CONCORDIUM_SPONSOR_KEY=$(openssl rand -hex 32)"
+            echo "CONCORDIUM_PRICE_UNITS_PER_USD=394000000"
+            echo "CONCORDIUM_MAX_TIMEOUT_SECONDS=60"
+            echo "CONCORDIUM_SPONSOR_MIN_BALANCE_CCD=50"
+          } > on.env
+
+      - name: Boot with the flag off and compare with the baseline
+        run: |
+          docker run -d --name api --network host --shm-size 256m --env-file off.env check-api
+          for i in $(seq 1 60); do curl -fsS -o /dev/null localhost:3002/health && break; sleep 2; done
+          curl -fsS localhost:3002/health | jq -e '.status == "ok" and (has("concordium") | not)'
+
+          fail=0
+          # The baseline was captured with this Host header.
+          fetch() { curl -sS -H 'Host: localhost:3002' "$@"; }
+          same() { if cmp -s out "$2"; then echo "same  $1"; else echo "DIFF  $1"; fail=1; fi; }
+          for name in technology seo security business ux-accessibility screenshots performance ai-summary standard full; do
+            test "$(fetch -o out -w '%{http_code}' -X POST "localhost:3002/v1/analyze/$name")" = 402
+            same "402 POST $name" "docs/baseline/402-$name.json"
+            test "$(fetch -o out -w '%{http_code}' "localhost:3002/v1/analyze/$name")" = 402
+            same "402 GET $name" "docs/baseline/402-$name.get.json"
+          done
+          while read -r file path; do
+            fetch -o out "localhost:3002$path"
+            same "$path" "docs/baseline/pre-p1/$file.body"
+          done <<'ROUTES'
+          root /
+          v1-analyze /v1/analyze
+          llms-txt /llms.txt
+          well-known-x402 /.well-known/x402
+          well-known-ai-plugin /.well-known/ai-plugin.json
+          well-known-agent /.well-known/agent.json
+          well-known-agent-card /.well-known/agent-card.json
+          well-known-mcp /.well-known/mcp.json
+          ROUTES
+          fetch -o out localhost:3002/docs-json
+          same /docs-json docs/baseline/pre-p3/openapi.json
+          test "$fail" = 0
+
+      - name: No errors in the flag-off log
+        run: |
+          docker logs api > api.log 2>&1
+          # `! cmd` would not fail a `bash -e` step here, so spell it out.
+          if grep -E '\bERROR\b' api.log; then exit 1; fi
+          docker rm -f api
+
+      - name: Boot with the flag on
+        run: |
+          docker run -d --name api --network host --shm-size 256m --env-file on.env check-api
+          for i in $(seq 1 60); do curl -fsS -o /dev/null localhost:3002/health && break; sleep 2; done
+          curl -fsS localhost:3002/health | jq -e '.status == "ok" and .concordium.network == "ccd:4221332d34e1694168c2a0c0b3fd0f27"'
+
+          # One 402: the Algorand option as in the baseline, then Concordium.
+          test "$(curl -sS -o out -w '%{http_code}' -H 'Host: localhost:3002' -X POST localhost:3002/v1/analyze/technology)" = 402
+          jq -e --slurpfile was docs/baseline/402-technology.json '
+            (.accepts | length) == 2
+            and .accepts[0] == $was[0].accepts[0]
+            and .accepts[1].network == "ccd:4221332d34e1694168c2a0c0b3fd0f27"
+            and .accepts[1].asset == "CCD"
+            and (.accepts[1].amount | tonumber) == ($was[0].accepts[0].amount | tonumber) * 394
+          ' out
+
+          # Reads the new table, so the migrations and the module are in place.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' localhost:3002/v1/payments/concordium/$(printf '0%.0s' $(seq 64)))" = 404
+
+      - name: The served agent card is the committed file, compressed or not
+        run: |
+          expected=$(sha256sum "$CARD" | cut -d' ' -f1)
+          for encoding in identity 'gzip, deflate, br, zstd'; do
+            curl -fsS -D headers -o out -H "Accept-Encoding: $encoding" localhost:3002/.well-known/agent-card.json
+            test "$(sha256sum out | cut -d' ' -f1)" = "$expected"
+            if grep -i '^content-encoding:' headers; then exit 1; fi
+          done
+
+      - name: No errors and no key in the flag-on log
+        run: |
+          docker logs api > api.log 2>&1
+          if grep -E '\bERROR\b' api.log; then exit 1; fi
+          for key in $(grep '^CONCORDIUM_.*_KEY=' on.env | cut -d= -f2); do
+            if grep -qF "$key" api.log; then echo 'a key is in the log'; exit 1; fi
+          done
+
+      - name: Show the app log if something failed
+        if: failure()
+        run: docker logs --tail 200 api || true
