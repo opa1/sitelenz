@@ -5,7 +5,7 @@
 | ID | Decision | Decided |
 |---|---|---|
 | D1 | MCP shape (needed by P5) | **Option A:** a local stdio MCP package. A hosted paid MCP via `@x402/mcp` [C38] is not planned. |
-| D2 | Testnet price asset and rate | **CCD, `CONCORDIUM_PRICE_UNITS_PER_USD=100000000`** (1 USD = 100 CCD). A test rate, not a market rate. |
+| D2 | Testnet price asset and rate | **CCD, `CONCORDIUM_PRICE_UNITS_PER_USD=394000000`** (1 USD = 394 CCD), close to the chain exchange rate on 28 Nov 2026 [C90]. Replaced the first value, `100000000`, the same day. A fixed setting. |
 | D3 | Where the registered card lives | **`testnet.sitelenz.online`** (`/.well-known/agent-card.json`). Production's card changes only at go-live. |
 | D4 | Facilitator placement | **In-process** facilitator adapter [C36]. |
 | D5 | Staging deploy method (needed by P3) | **A second compose service on the same VM**, set up as its own compose project, never inside `deploy/compose.yml` (see "Staging deployment" in `02-ARCHITECTURE.md`). |

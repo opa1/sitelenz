@@ -36,8 +36,11 @@ import {
 
 // Testnet only. No other network is registered, so nothing else can be paid.
 const NETWORK = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
-/** The client refuses to sign a payment above this (100 CCD). */
-const MAX_MICRO_CCD_PER_PAYMENT = '100000000';
+/**
+ * The client refuses to sign a payment above this (400 CCD). The dearest
+ * endpoint, full ($0.80), is 315.2 CCD at 394 CCD per USD.
+ */
+const MAX_MICRO_CCD_PER_PAYMENT = '400000000';
 
 const args = process.argv.slice(2);
 const pay = args.includes('--pay');

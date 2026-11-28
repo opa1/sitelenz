@@ -41,7 +41,7 @@ Staging is a separate deployment on the production VM. It never touches the prod
 | `CONCORDIUM_SITELENZ_ACCOUNT` / `_KEY` | Account A |
 | `CONCORDIUM_SPONSOR_ACCOUNT` / `_KEY` | Account B; must not equal A |
 | `CONCORDIUM_ASSET` | `CCD` (default) or a PLT symbol |
-| `CONCORDIUM_PRICE_UNITS_PER_USD` | Atomic units of the asset per 1 USD, set by Daniel (D2). Used to convert `ANALYZE_PRICE_*` |
+| `CONCORDIUM_PRICE_UNITS_PER_USD` | Atomic units of the asset per 1 USD, set by Daniel (D2; testnet `394000000`). Used to convert `ANALYZE_PRICE_*` |
 | `CONCORDIUM_MAX_TIMEOUT_SECONDS` | Integer > 5, e.g. `60` [C20] |
 | `CONCORDIUM_SPONSOR_MIN_BALANCE_CCD` | Warning threshold for `/health` |
 | `CONCORDIUM_REGISTRY_MCP_URL` | `https://agent-registry-mcp.concordium.com/mcp` [C47] |
