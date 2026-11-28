@@ -54,11 +54,11 @@ All of it additive, behind a flag. Algorand production unchanged.
 
 ### F3. Provable reports
 - On job completion, hash the result with RFC 8785 canonical JSON + SHA-256 (our own rule, documented publicly).
-- Background anchor job sends RegisterData from Account A with payload `sitelenz:v1:<analyzeJobId>:<sha256hex>` (about 100 bytes, limit 256) [C59, C60]. Account A pays the fee [C61].
-- Result response gains a `proof` block: hash, anchor tx hash, status, explorer link, agent token id.
+- Background anchor job sends RegisterData from Account A with payload `sitelenz:v1:<sha256hex>` (76 bytes, limit 256) [C59, C60]. Account A pays the fee [C61]. The payload carries **no job id**: the job id unlocks the result, and the chain is public.
+- Result response gains a `proof` block: hash, anchor tx hash, status, explorer link, agent token id. The proof block is what links a report to its anchor transaction.
 - Free endpoints:
   - `GET /v1/proofs/:analyzeJobId`: recompute from the stored result, check the chain.
-  - `POST /v1/proofs/verify`: body is a report someone holds; recompute and check.
+  - `POST /v1/proofs/verify`: body is a report someone holds, with its proof block; recompute and check against the anchor transaction it names.
 - Valid only if: on-chain payload matches hash and job id, sender is Account A, Account A owns the registered SiteLenz agent and it is Active.
 
 **Acceptance:** a completed paid job gets anchored; editing one field of the report makes verification fail; anchoring failure never fails or delays the analysis.

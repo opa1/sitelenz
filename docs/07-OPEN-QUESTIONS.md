@@ -20,15 +20,22 @@ Scope decision: **F5 is cut to payer recording only.** There is no P6 phase.
 
 In both cases the caller is charged and gets no job. Fixed on `feat/concordium` only, in commit `bfc9a3f` (verify, then validate route and body, then settle). A hotfix needs that order change in `src/x402/x402.guard.ts`, the shared `src/common/pipes/validation-pipe.ts` and its use in `src/main.ts`, with the regression tests, without the Concordium code. Needs Daniel's approval; nothing goes to `main` before then.
 
-## Privacy: results are readable by anyone who has the job id (decision needed)
+## Decided: pricing (28 Nov 2026)
+- Testnet rate `CONCORDIUM_PRICE_UNITS_PER_USD=394000000` (D2).
+- **No price floor during the hackathon**; the same USD price on both networks. `CONCORDIUM_MIN_PRICE_USD` (default 0) exists for later: Concordium price = max(catalog price, floor). Consequence accepted: 7 of 10 catalog prices do not cover a sponsored transfer plus an anchor [C90].
+- Go-live: a mainnet floor of about USD 0.02 and batched anchoring (not built). See `05-ROADMAP.md`.
 
-Checked 28 Nov 2026. Behaviour not changed; Daniel decides.
+## Decided: privacy of paid results (28 Nov 2026)
+The problem found: `GET /v1/analyze/{name}/{id}` and `.../result` need no proof, so the job id is the only secret; the Concordium status route turned a public transaction hash into the job id.
 
-- **On `main` today:** `GET /v1/analyze/{name}/{id}` and `.../{id}/result` need no payment, key or other proof; only the global rate limit applies. `POST .../{id}/retry` is also free for a failed job. The job id is the only secret. It is a random ULID returned to the payer, and `main` has no route that lists job ids. The result route does not check that `{name}` matches the job's endpoint.
-- **On `feat/concordium`:** `GET /v1/payments/concordium/{txHash}` returns the job id for a payment. Transaction hashes are public: anyone watching account A on the explorer can list every payment to SiteLenz. So **every Concordium-paid result is effectively public** to anyone who sees the transaction. Reproduced locally: transaction hash to job id to full result, with no credentials. Algorand payments are not exposed this way.
-- **Planned for P4:** the anchor payload `sitelenz:v1:<jobId>:<hash>` (C60) writes the job id on chain, which exposes it again even without the status route.
+Decided and done:
+- `GET /v1/payments/concordium/{txHash}` returns only the status.
+- A 202 answer carries a random status token (only its hash is stored); `.../{txHash}/job` with `X-Status-Token` returns the job id. A repeat of the same signed transaction gets neither.
+- The P4 anchor payload drops the job id: `sitelenz:v1:<sha256hex>`.
 
-Options, none applied: accept it and say so to buyers; require the status route to prove control of the paying account (a signed message); drop the job id from the status route and from the anchor payload; or protect the result routes with a per-job secret.
+Unchanged:
+- The free result routes (same as `main`). Job ids are unguessable [C92]; anyone given one can read the result. `POST .../{id}/retry` is free for a failed job, and the result route does not check that `{name}` matches the job.
+- Accepted limit: a buyer whose connection drops before the 202 arrives has no token and cannot fetch the job id; only a `webhookUrl` delivers it.
 
 ## Office hours, Tue 24 Nov 15:00 UTC (one at a time)
 

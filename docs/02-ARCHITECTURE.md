@@ -110,9 +110,12 @@ Only CCD offers are reconciled; a token offer stays pending and is logged. The s
 
 ### Verification
 1. Recompute the hash (stored result or submitted body, excluding the `proof` block).
-2. Fetch the anchor tx by hash from the node; decode the RegisterData payload.
-3. Valid if payload matches `sitelenz:v1:<jobId>:<hash>`, sender is A, A owns `CONCORDIUM_AGENT_TOKEN_ID` and it is Active (registry service).
+2. Find the anchor transaction: `anchorTxHash` stored with the job (`GET`), or named in the submitted proof block (`POST`). Fetch it from the node; decode the RegisterData payload.
+3. Valid if payload is exactly `sitelenz:v1:<recomputed hash>`, sender is A, A owns `CONCORDIUM_AGENT_TOKEN_ID` and it is Active (registry service).
 4. Return `{ valid, reasons[], reportHash, anchorTxHash, explorerUrl, agent }`.
+
+### Anchor payload (public)
+`sitelenz:v1:<sha256hex>`: 12 + 64 = 76 bytes. No job id, because the job id unlocks the result and anything on chain is public. Only the proof block links a report to its anchor transaction. A valid proof shows that SiteLenz anchored exactly this content; it does not name a job (composite results contain their `analyzeJobId`, so their hash covers it; two byte-identical results share one hash).
 
 ### Canonical hashing rule (public)
 SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET .../:id/result`, without the `proof` block. Hex lowercase.
