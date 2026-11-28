@@ -5,9 +5,9 @@ function setup() {
   const order: string[] = [];
   const signer = {
     getAddress: () => 'account-b',
-    submitTransaction: jest.fn((_tx: string) => {
+    submitTransaction: jest.fn((tx: string) => {
       order.push('submitted');
-      return Promise.resolve('hash-of-tx');
+      return Promise.resolve(`hash-of-${tx}`);
     }),
   };
   const recording = withSubmissionRecording(signer, (tx: string) =>
@@ -66,6 +66,38 @@ describe('withSubmissionRecording', () => {
       ),
     );
     expect(seen).toEqual({ one: ['hash-of-one'], two: ['hash-of-two'] });
+  });
+
+  it("also records the node's hash when it differs from the computed one", async () => {
+    const { signer, recording } = setup();
+    signer.submitTransaction.mockResolvedValue('node-hash');
+    const recorded: string[] = [];
+
+    await expect(
+      runWithSubmissionListener(
+        (hash) => {
+          recorded.push(hash);
+          return Promise.resolve();
+        },
+        () => recording.submitTransaction('tx'),
+      ),
+    ).resolves.toBe('node-hash');
+    expect(recorded).toEqual(['hash-of-tx', 'node-hash']);
+  });
+
+  it('still returns the node hash when recording it fails', async () => {
+    const { signer, recording } = setup();
+    signer.submitTransaction.mockResolvedValue('node-hash');
+
+    await expect(
+      runWithSubmissionListener(
+        (hash) =>
+          hash === 'node-hash'
+            ? Promise.reject(new Error('db down'))
+            : Promise.resolve(),
+        () => recording.submitTransaction('tx'),
+      ),
+    ).resolves.toBe('node-hash');
   });
 
   it('keeps the rest of the signer', () => {

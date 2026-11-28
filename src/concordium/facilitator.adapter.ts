@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { FacilitatorClient } from '@x402/core/server';
 import type {
@@ -21,13 +22,20 @@ type SignedTransactionJson = Parameters<
   typeof import('@concordium/web-sdk/transactions').Transaction.signableFromJSON
 >[0];
 
-/** The hash the signed transaction will have on chain, computed locally. */
+/**
+ * The hash the signed transaction will have on chain, computed locally: SHA-256
+ * of the serialized BLOCK ITEM (kind byte included).
+ *
+ * Do NOT use the SDK's `Transaction.getAccountTransactionHash`: for V1
+ * transactions in 12.0.3 it leaves out the block item kind byte, so its result
+ * is not the on-chain hash (measured on testnet, tx 11b57936...).
+ */
 async function transactionHash(signed: SignedTransactionJson): Promise<string> {
   const { Transaction } = await import('@concordium/web-sdk/transactions');
   const finalized = Transaction.finalize(Transaction.signableFromJSON(signed));
-  return Buffer.from(Transaction.getAccountTransactionHash(finalized)).toString(
-    'hex',
-  );
+  return createHash('sha256')
+    .update(Transaction.serializeBlockItem(finalized))
+    .digest('hex');
 }
 
 /**

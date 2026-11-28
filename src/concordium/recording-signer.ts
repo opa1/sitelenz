@@ -9,7 +9,8 @@ export interface SubmittingSigner<Transaction> {
 /**
  * Records every sponsored transaction before it is submitted: the hash is
  * computed locally, announced (and persisted) and only then sent. If recording
- * fails nothing is submitted, so no buyer is charged without a trace.
+ * fails nothing is submitted, so no buyer is charged without a trace. Should
+ * the node report a different hash, that one is announced too.
  */
 export function withSubmissionRecording<
   Transaction,
@@ -26,10 +27,16 @@ export function withSubmissionRecording<
       await announceSubmission(expected);
       const submitted = await signer.submitTransaction(signedTransaction);
       if (submitted !== expected) {
-        // The record would point at the wrong transaction. Must never happen.
+        // Must never happen. The first record points at nothing, so record the
+        // node's hash as well; otherwise the payment could not be reconciled.
         logger.error(
           `Submitted transaction hash ${submitted} differs from the recorded ${expected}`,
         );
+        await announceSubmission(submitted).catch((error: unknown) => {
+          logger.error(
+            `Could not record ${submitted}: ${error instanceof Error ? error.message : 'unknown error'}`,
+          );
+        });
       }
       return submitted;
     },
