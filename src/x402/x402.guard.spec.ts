@@ -623,6 +623,18 @@ describe('X402Guard with Concordium', () => {
   });
 
   describe('boot checks', () => {
+    it('fails when the payment store is not injected', () => {
+      expect(
+        () =>
+          new X402Guard(
+            {} as x402ResourceServer,
+            configFor(true),
+            {} as Reflector,
+            {} as UrlValidatorService,
+          ),
+      ).toThrow(/payment store is not injected/);
+    });
+
     it('fails when no facilitator supports the Algorand network', async () => {
       algorandSupported = false;
       await expect(

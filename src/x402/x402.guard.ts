@@ -74,7 +74,14 @@ export class X402Guard implements CanActivate {
     private readonly urlValidator: UrlValidatorService,
     // Provided only when CONCORDIUM_ENABLED=true.
     @Optional() private readonly concordiumPayments?: ConcordiumPaymentStore,
-  ) {}
+  ) {
+    // Fail the boot, not a paid request, if the store was not injected.
+    if (appConfigService.concordiumEnabled && !concordiumPayments) {
+      throw new Error(
+        'CONCORDIUM_ENABLED=true but the Concordium payment store is not injected into X402Guard',
+      );
+    }
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<FastifyRequest>();

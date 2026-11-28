@@ -44,6 +44,12 @@ import { X402Guard } from './x402.guard';
     },
     X402Guard,
   ],
-  exports: [X402Guard, X402_RESOURCE_SERVER],
+  // Nest builds a guard inside the module that uses it, so everything the guard
+  // injects must be exported from here, the Concordium payment store included.
+  exports: [
+    X402Guard,
+    X402_RESOURCE_SERVER,
+    ...(isConcordiumEnabled() ? [ConcordiumModule] : []),
+  ],
 })
 export class X402Module {}
