@@ -12,6 +12,14 @@
 
 Scope decision: **F5 is cut to payer recording only.** There is no P6 phase.
 
+## Main hotfix needed, after hackathon approval
+
+**Charge-then-refuse on `main` (live production, Algorand).** Found 28 Nov 2026 by reading the code; not fixed on `main`.
+- A paid `POST` whose body the route rejects (for example a non-`https` `webhookUrl`) is settled first, then answered 400.
+- A paid `GET` on a probe route is settled, then answered 404.
+
+In both cases the caller is charged and gets no job. Fixed on `feat/concordium` only, in commit `bfc9a3f` (verify, then validate route and body, then settle). A hotfix needs that order change in `src/x402/x402.guard.ts`, the shared `src/common/pipes/validation-pipe.ts` and its use in `src/main.ts`, with the regression tests, without the Concordium code. Needs Daniel's approval; nothing goes to `main` before then.
+
 ## Office hours, Tue 24 Nov 15:00 UTC (one at a time)
 
 | ID | Question | Why |
