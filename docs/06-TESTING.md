@@ -4,6 +4,7 @@ Every phase: `npx tsc --noEmit`, lint (no new errors), `npm run build`, `npm tes
 
 ## Live payments and discovery (applies to every phase)
 - **Never run a live Algorand payment against `localhost` (or any non-public origin) with discovery enabled.** Every 402 carries the `bazaar` and `x402-merchant` extensions, and the GoPlausible facilitator catalogs resources from payment flows into a public list. There is **no setting that turns discovery off today** (`x402.guard.ts` always attaches them), so in practice: run Algorand live checks only against a deployed origin meant to be public, until such a switch exists.
+- **No Algorand payments on staging (`staging.sitelenz.online`). Staging takes Concordium payments only.** Staging still offers the Algorand option in its 402 (the same code as production), so this is a rule for whoever tests: do not pay it.
 - Concordium payments are settled by the in-process facilitator and never reach that catalog, so local live checks are allowed.
 - Checked 28 Nov 2026, after one local Algorand payment (P2 step 12): no `localhost` or `127.0.0.1` entry among the 2807 catalog resources.
 - `CONCORDIUM_FINALIZATION_TIMEOUT_MS` is a test-only override to force the unconfirmed (202) path on testnet. Set it for a single process, never in an env file.

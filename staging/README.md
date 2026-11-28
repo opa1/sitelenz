@@ -10,7 +10,7 @@ Daniel reviews and runs these. Nothing here runs from CI. It shares the producti
 - The build check (`.github/workflows/build-check.yml`) must have passed for the commit you deploy.
 - Have ready: a Testnet Algorand address, a separate Groq API key, Cloudinary credentials, the Redis password, Account A and B addresses and keys (testnet).
 - Do not push or merge to `main` while building (a production deploy prunes unused images).
-- A public staging origin with Algorand testnet payments will be listed in the facilitator's discovery catalog. Make an Algorand payment there only if that is acceptable.
+- **No Algorand payments on staging**, Concordium only (`docs/06-TESTING.md`). An Algorand payment would list staging in the facilitator's public catalog.
 
 ## 1. On your machine: make the source archive
 ```bash
