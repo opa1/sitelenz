@@ -412,7 +412,10 @@ export class X402Guard implements CanActivate {
       payTo: concordium.sitelenzAccount,
       network: concordium.network as Network,
       price: {
-        amount: toAtomicAmount(priceUsd, concordium.priceUnitsPerUsd),
+        amount: toAtomicAmount(
+          Math.max(priceUsd, concordium.minPriceUsd),
+          concordium.priceUnitsPerUsd,
+        ),
         asset: concordium.asset,
       },
       maxTimeoutSeconds: concordium.maxTimeoutSeconds,

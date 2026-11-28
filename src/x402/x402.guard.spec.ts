@@ -70,6 +70,7 @@ const configFor = (
       asset: 'CCD',
       priceUnitsPerUsd: 100_000_000,
       maxTimeoutSeconds: 60,
+      minPriceUsd: 0,
       ...overrides,
     },
   }) as unknown as AppConfigService;
@@ -182,9 +183,12 @@ function fakeStore() {
   };
 }
 
-async function build(enabled: boolean) {
+async function build(
+  enabled: boolean,
+  overrides: Record<string, unknown> = {},
+) {
   const store = fakeStore();
-  const config = configFor(enabled);
+  const config = configFor(enabled, overrides);
   const concordium = fakeConcordium();
   const resourceServer: x402ResourceServer = await createResourceServer(
     config,
@@ -293,6 +297,22 @@ describe('X402Guard with Concordium', () => {
       });
       expect(on.resource).toEqual(off.resource);
       expect(on.extensions).toEqual(off.extensions);
+    });
+  });
+
+  describe('Concordium price floor', () => {
+    it.each([
+      ['no floor', 0, '1000000'],
+      ['a floor below the catalog price', 0.005, '1000000'],
+      ['a floor above the catalog price', 0.02, '2000000'],
+    ])('%s: charges the higher of the two', async (_label, floor, amount) => {
+      const off = await challenge((await build(false)).guard);
+      const { accepts } = await challenge(
+        (await build(true, { minPriceUsd: floor })).guard,
+      );
+      expect(accepts[1].amount).toBe(amount);
+      // Algorand is never affected.
+      expect(accepts[0]).toEqual(off.accepts[0]);
     });
   });
 

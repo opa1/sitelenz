@@ -26,6 +26,8 @@ Fri 27 Nov and Tue 1, Fri 4 Dec office hours: bring blockers.
 2. Register on the mainnet registry (docs show `<10082,0>`, but the MCP page calls it an example: confirm with `contract_info`, network mainnet [S10]) with the card hosted at `api.sitelenz.online`.
 3. Price in USDR on mainnet (package default [C24]); keep CCD as an option.
 4. Sponsor float: top up B; alert from `/health`.
+   - Price floor: set `CONCORDIUM_MIN_PRICE_USD` to about `0.02` on mainnet, so every payment covers the sponsored transfer fee (about USD 0.014 [C90]). During the hackathon there is no floor and the USD price is the catalog price.
+   - Batched anchoring, to cut the anchor cost per report: one RegisterData holding the Merkle root of many report hashes, each report keeping its Merkle path. **Not built**; per-report anchoring until then (about USD 0.0125 each [C90]).
 5. Turn on in production behind the flag after a mainnet canary payment.
 6. Publish the MCP package to npm.
 7. Apply to the Concordium grants programme with usage data [C9].

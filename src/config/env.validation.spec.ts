@@ -75,6 +75,29 @@ describe('env validation: Concordium', () => {
     expect(error).toBeUndefined();
   });
 
+  it.each([undefined, ''])(
+    'defaults the Concordium price floor to 0 (value %p)',
+    (floor) => {
+      const env = concordiumEnv();
+      if (floor !== undefined) env.CONCORDIUM_MIN_PRICE_USD = floor;
+      const { error, value } = validate(env);
+      expect(error).toBeUndefined();
+      expect(value.CONCORDIUM_MIN_PRICE_USD ?? 0).toBe(0);
+    },
+  );
+
+  it.each([
+    ['0.02', true],
+    ['-0.01', false],
+    ['cheap', false],
+  ])('validates a price floor of %s', (floor, valid) => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_MIN_PRICE_USD: floor,
+    });
+    expect(error === undefined).toBe(valid);
+  });
+
   it('treats a blank CONCORDIUM_ENABLED= line as off', () => {
     const { error } = validate({ ...baseEnv(), CONCORDIUM_ENABLED: '' });
     expect(error).toBeUndefined();
