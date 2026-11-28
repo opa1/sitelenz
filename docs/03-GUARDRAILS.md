@@ -9,6 +9,11 @@
 6. Do not rename or change existing queues, job ids or the crawl cache. New queues get new names.
 7. Do not upgrade `@x402/core`, `@x402/avm` or `@x402/extensions`. Install `@x402/concordium` at exactly `2.24.0` [C30]. `npm ls @x402/core` must show one version.
 
+### Branch and deploy isolation (permanent)
+- **Branch.** All Concordium work lives on `feat/concordium` only. Never commit, merge, rebase onto, cherry-pick into, or push to `main`. `main` is live production with real users.
+- **Staging.** The feature is deployed separately from production: `feat/concordium` deploys to `testnet.sitelenz.online` as its own service, with its own env file, database, Redis prefix and port. It never touches the production service, env, database or workflow.
+- **Merge.** `feat/concordium` merges to `main` only after Daniel approves the mainnet go-live, through a reviewed PR, never directly. Until then, nothing on this branch is pushed without Daniel's explicit approval.
+
 ## Correctness
 8. Never guess a package, version, method, contract address or payload format. Read the installed source (`node_modules/**/*.d.ts` and `dist`) or official docs first. If still unsure, stop and ask.
 9. Follow the official spec `scheme_exact_concordium.md` [S2]. Where the package is looser than the spec (sponsor as recipient [C16]), follow the spec.
