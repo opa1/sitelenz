@@ -16,6 +16,21 @@
 
 A and B must differ [C15]. Config validation enforces it.
 
+## Staging deployment (built in P3)
+Staging is a separate deployment on the production VM. It never touches the production service, env file, database or deploy workflow.
+
+| Item | Rule |
+|---|---|
+| Compose | Its own compose project, file and directory (e.g. `/opt/apps/sitelenz-testnet/`), with its own container name. Not a service in `deploy/compose.yml`, which the production workflow syncs to the server. `deploy/scripts/deploy.sh` is production only. |
+| Database | Its own database and role in the shared Postgres, with no rights on the production database. Not a schema. Migrations run with the staging env only. |
+| Redis | Its own `REDIS_KEY_PREFIX`, different from production's. The queue connection is the app's only Redis connection and uses this prefix. |
+| Port and routing | Its own `127.0.0.1` port, confirmed free on the server first. DNS and a Caddy block for `testnet.sitelenz.online`; reloading Caddy is the one step that touches shared infrastructure. |
+| Env and secrets | Its own env file, `WEBHOOK_SECRET`, Groq API key and Cloudinary folder. Algorand testnet and Concordium testnet only. |
+| Limits | CPU and memory limits in the staging compose file, sized after checking the server's capacity (Chromium runs on the same VM). |
+| Images | Built on the server from a source archive (`git -c core.autocrlf=false archive`, so no line endings are rewritten), targets `production` and `migrator`, with staging-only image names. No push is needed. |
+| Prune protection | Production deploys run `docker image prune -af`, which removes every image no container uses. Right after building, create a stopped container from each staging image (`docker create`), including the migrator, and keep it until the image is replaced. |
+| Public URL | `PUBLIC_BASE_URL` set to the staging origin (default `https://api.sitelenz.online`, so production is unchanged). |
+
 ## Config keys (all optional unless `CONCORDIUM_ENABLED=true`)
 
 | Key | Example / rule |
