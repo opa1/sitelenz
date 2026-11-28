@@ -2,9 +2,8 @@ import { Controller, Get, Header, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { AppConfigService } from '../config';
 
-const BASE_URL = 'https://api.sitelenz.online';
-const OG_IMAGE_URL = `${BASE_URL}/og-image.png`;
 const PRODUCT_NAME = 'SiteLenz';
 const PRODUCT_TITLE = 'SiteLenz - Website Intelligence API';
 const PRODUCT_DESCRIPTION =
@@ -12,13 +11,13 @@ const PRODUCT_DESCRIPTION =
 
 // /.well-known/agent.json and /.well-known/agent-card.json return the same
 // document - some agents probe for the -card variant.
-const AGENT_CARD = {
+const agentCardDocument = (baseUrl: string) => ({
   name: PRODUCT_NAME,
   version: '2.0.0',
   description: PRODUCT_DESCRIPTION,
-  url: BASE_URL,
-  image: OG_IMAGE_URL,
-  icon: `${BASE_URL}/logo.png`,
+  url: baseUrl,
+  image: `${baseUrl}/og-image.png`,
+  icon: `${baseUrl}/logo.png`,
   payment: {
     protocol: 'x402',
     network: 'algorand',
@@ -36,9 +35,9 @@ const AGENT_CARD = {
     'ai-interpretation',
   ],
   endpoints: {
-    discovery: `${BASE_URL}/v1/analyze`,
-    openapi: `${BASE_URL}/docs-json`,
-    health: `${BASE_URL}/health`,
+    discovery: `${baseUrl}/v1/analyze`,
+    openapi: `${baseUrl}/docs-json`,
+    health: `${baseUrl}/health`,
   },
   pricing: {
     currency: 'USDC',
@@ -46,9 +45,9 @@ const AGENT_CARD = {
     max: 0.8,
     model: 'pay-per-request',
   },
-};
+});
 
-const LLMS_TXT = `# SiteLenz - Website Intelligence API
+const llmsDocument = (baseUrl: string) => `# SiteLenz - Website Intelligence API
 
 ${PRODUCT_DESCRIPTION}
 
@@ -104,8 +103,8 @@ Current network visible at GET /health.
 
 ## Documentation
 
-Full OpenAPI spec: ${BASE_URL}/docs-json
-Interactive docs: ${BASE_URL}/docs
+Full OpenAPI spec: ${baseUrl}/docs-json
+Interactive docs: ${baseUrl}/docs
 `;
 
 /**
@@ -118,6 +117,14 @@ Interactive docs: ${BASE_URL}/docs
 @SkipThrottle({ 'analysis-create': true })
 @Controller()
 export class DiscoveryController {
+  private readonly baseUrl: string;
+  private readonly ogImageUrl: string;
+
+  constructor(appConfig: AppConfigService) {
+    this.baseUrl = appConfig.publicBaseUrl;
+    this.ogImageUrl = `${this.baseUrl}/og-image.png`;
+  }
+
   @Get()
   landing(@Req() req: FastifyRequest, @Res() reply: FastifyReply): void {
     if (this.shouldServeHtml(req)) {
@@ -183,7 +190,7 @@ export class DiscoveryController {
   }
 
   private getJsonLanding(req?: FastifyRequest) {
-    const origin = req ? `${req.protocol}://${req.host}` : BASE_URL;
+    const origin = req ? `${req.protocol}://${req.host}` : this.baseUrl;
     return {
       name: PRODUCT_NAME,
       description: PRODUCT_DESCRIPTION,
@@ -191,15 +198,15 @@ export class DiscoveryController {
       docs: `${origin}/docs`,
       openapi: `${origin}/docs-json`,
       discovery: `${origin}/v1/analyze`,
-      image: OG_IMAGE_URL,
-      ogImage: OG_IMAGE_URL,
+      image: this.ogImageUrl,
+      ogImage: this.ogImageUrl,
       payment: 'x402 on Algorand (USDC)',
       endpoints: 10,
     };
   }
 
   private renderHtmlLanding(req?: FastifyRequest): string {
-    const origin = req ? `${req.protocol}://${req.host}` : BASE_URL;
+    const origin = req ? `${req.protocol}://${req.host}` : this.baseUrl;
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -217,8 +224,8 @@ export class DiscoveryController {
   <meta property="og:url" content="${origin}/">
   <meta property="og:title" content="${PRODUCT_TITLE}">
   <meta property="og:description" content="${PRODUCT_DESCRIPTION}">
-  <meta property="og:image" content="${OG_IMAGE_URL}">
-  <meta property="og:image:secure_url" content="${OG_IMAGE_URL}">
+  <meta property="og:image" content="${this.ogImageUrl}">
+  <meta property="og:image:secure_url" content="${this.ogImageUrl}">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -229,7 +236,7 @@ export class DiscoveryController {
   <meta name="twitter:url" content="${origin}/">
   <meta name="twitter:title" content="${PRODUCT_TITLE}">
   <meta name="twitter:description" content="${PRODUCT_DESCRIPTION}">
-  <meta name="twitter:image" content="${OG_IMAGE_URL}">
+  <meta name="twitter:image" content="${this.ogImageUrl}">
   <meta name="twitter:image:alt" content="${PRODUCT_TITLE}">
 </head>
 <body>
@@ -261,7 +268,7 @@ export class DiscoveryController {
   @Get('llms.txt')
   @Header('Content-Type', 'text/plain; charset=utf-8')
   llmsTxt(): string {
-    return LLMS_TXT;
+    return llmsDocument(this.baseUrl);
   }
 
   @Get('.well-known/ai-plugin.json')
@@ -277,22 +284,22 @@ export class DiscoveryController {
       },
       api: {
         type: 'openapi',
-        url: `${BASE_URL}/docs-json`,
+        url: `${this.baseUrl}/docs-json`,
       },
-      logo_url: `${BASE_URL}/logo.png`,
+      logo_url: `${this.baseUrl}/logo.png`,
       contact_email: 'support@sitelenz.online',
-      legal_info_url: BASE_URL,
+      legal_info_url: this.baseUrl,
     };
   }
 
   @Get('.well-known/agent.json')
   agent() {
-    return AGENT_CARD;
+    return agentCardDocument(this.baseUrl);
   }
 
   @Get('.well-known/agent-card.json')
   agentCard() {
-    return AGENT_CARD;
+    return agentCardDocument(this.baseUrl);
   }
 
   @Get('.well-known/mcp.json')
@@ -302,7 +309,7 @@ export class DiscoveryController {
       description: PRODUCT_DESCRIPTION,
       version: '2.0.0',
       protocol: 'x402',
-      baseUrl: BASE_URL,
+      baseUrl: this.baseUrl,
       tools: [
         {
           name: 'analyze_full',

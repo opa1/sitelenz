@@ -25,7 +25,7 @@ export class CloudinaryService {
     return new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
         {
-          folder: `sitelenz/screenshots/${analysisId}`,
+          folder: `${this.appConfigService.cloudinaryFolder}/screenshots/${analysisId}`,
           public_id: `${analysisId}-${type}`,
           resource_type: 'image',
           overwrite: true,

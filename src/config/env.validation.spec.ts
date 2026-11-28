@@ -231,3 +231,31 @@ describe('env validation: finalization timeout override (test only)', () => {
     },
   );
 });
+
+describe('env validation: deployment settings', () => {
+  it.each([undefined, ''])('defaults to production (value %p)', (blank) => {
+    const env = baseEnv();
+    if (blank !== undefined) {
+      env.PUBLIC_BASE_URL = blank;
+      env.CLOUDINARY_FOLDER = blank;
+    }
+    const { error, value } = validate(env);
+    expect(error).toBeUndefined();
+    expect(value.PUBLIC_BASE_URL).toBe('https://api.sitelenz.online');
+    expect(value.CLOUDINARY_FOLDER).toBe('sitelenz');
+  });
+
+  it.each([
+    ['PUBLIC_BASE_URL', 'https://staging.sitelenz.online', true],
+    ['PUBLIC_BASE_URL', 'https://staging.sitelenz.online/', false],
+    ['PUBLIC_BASE_URL', 'https://staging.sitelenz.online/api', false],
+    ['PUBLIC_BASE_URL', 'staging.sitelenz.online', false],
+    ['CLOUDINARY_FOLDER', 'sitelenz-staging', true],
+    ['CLOUDINARY_FOLDER', 'apps/sitelenz', true],
+    ['CLOUDINARY_FOLDER', '/sitelenz', false],
+    ['CLOUDINARY_FOLDER', 'sitelenz/', false],
+  ])('validates %s=%s', (key, given, valid) => {
+    const { error } = validate({ ...baseEnv(), [key]: given });
+    expect(error === undefined).toBe(valid);
+  });
+});

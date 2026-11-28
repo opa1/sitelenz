@@ -2,8 +2,10 @@ import * as Joi from 'joi';
 import {
   CONCORDIUM_MAINNET_NETWORK_ID,
   CONCORDIUM_TESTNET_NETWORK_ID,
+  DEFAULT_CLOUDINARY_FOLDER,
   DEFAULT_GROQ_MODEL,
   DEFAULT_GROQ_VISION_MODEL,
+  DEFAULT_PUBLIC_BASE_URL,
 } from './configuration';
 
 // Deployment prep: only the ACTIVE network's core fields (node URL, payTo,
@@ -45,6 +47,13 @@ const concordiumKey = Joi.string()
 
 export const envValidationSchema = Joi.object({
   PORT: Joi.number().default(3002),
+  // The public origin written into discovery documents and the OpenAPI server
+  // list: scheme and host only, no path and no trailing slash.
+  PUBLIC_BASE_URL: Joi.string()
+    .uri({ scheme: ['https', 'http'] })
+    .pattern(/^https?:\/\/[^/?#]+$/)
+    .empty('')
+    .default(DEFAULT_PUBLIC_BASE_URL),
   NETWORK: Joi.string().valid('testnet', 'mainnet').default('testnet'),
 
   TESTNET_ALGORAND_NODE_URL: requiredForNetwork('testnet'),
@@ -67,6 +76,11 @@ export const envValidationSchema = Joi.object({
   CLOUDINARY_CLOUD_NAME: Joi.string().required(),
   CLOUDINARY_API_KEY: Joi.string().required(),
   CLOUDINARY_API_SECRET: Joi.string().required(),
+  // Root folder for uploads, so deployments sharing an account stay apart.
+  CLOUDINARY_FOLDER: Joi.string()
+    .pattern(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/)
+    .empty('')
+    .default(DEFAULT_CLOUDINARY_FOLDER),
 
   GROQ_API_KEY: Joi.string().required(),
   GROQ_MODEL: Joi.string().default(DEFAULT_GROQ_MODEL),

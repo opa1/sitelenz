@@ -17,6 +17,10 @@ export class AppConfigService {
     return this.configService.get('version', { infer: true });
   }
 
+  get publicBaseUrl(): string {
+    return this.configService.get('publicBaseUrl', { infer: true });
+  }
+
   get network(): Network {
     return this.configService.get('network', { infer: true });
   }
@@ -61,6 +65,10 @@ export class AppConfigService {
       .get('redis', { infer: true })
       .keyPrefix.replace(/:+$/, '');
     return prefix.length > 0 ? prefix : undefined;
+  }
+
+  get cloudinaryFolder(): string {
+    return this.configService.get('cloudinary', { infer: true }).folder;
   }
 
   get cloudinaryCloudName(): string {

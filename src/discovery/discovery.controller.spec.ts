@@ -5,7 +5,13 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import fastifyStatic from '@fastify/static';
+import { AppConfigService } from '../config';
 import { DiscoveryController } from './discovery.controller';
+
+const appConfig = (publicBaseUrl: string) => ({
+  provide: AppConfigService,
+  useValue: { publicBaseUrl },
+});
 
 describe('DiscoveryController', () => {
   let app: NestFastifyApplication;
@@ -13,6 +19,7 @@ describe('DiscoveryController', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [DiscoveryController],
+      providers: [appConfig('https://api.sitelenz.online')],
     }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
@@ -185,5 +192,46 @@ describe('DiscoveryController', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('image/png');
     expect(res.rawPayload.length).toBeGreaterThan(100_000);
+  });
+});
+
+describe('DiscoveryController with another PUBLIC_BASE_URL', () => {
+  const staging = 'https://staging.sitelenz.online';
+  let app: NestFastifyApplication;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [DiscoveryController],
+      providers: [appConfig(staging)],
+    }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter(),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it.each([
+    '/',
+    '/llms.txt',
+    '/.well-known/agent.json',
+    '/.well-known/agent-card.json',
+    '/.well-known/ai-plugin.json',
+    '/.well-known/mcp.json',
+  ])('%s points at it and never at production', async (url) => {
+    for (const accept of ['application/json', 'text/html']) {
+      const res = await app.inject({
+        method: 'GET',
+        url,
+        headers: { accept, host: 'staging.sitelenz.online' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain('staging.sitelenz.online');
+      expect(res.body).not.toContain('api.sitelenz.online');
+    }
   });
 });

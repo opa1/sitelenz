@@ -10,6 +10,7 @@ import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { AppConfigService } from './config';
 import { createValidationPipe } from './common/pipes/validation-pipe';
 import { isConcordiumEnabled } from './config/configuration';
 import { documentConcordiumPendingResponse } from './payments/concordium-openapi';
@@ -52,7 +53,7 @@ async function bootstrap() {
       'SiteLenz is a pay-per-request Website Intelligence API. Give it a URL and get structured analysis of its technology, SEO, security, business, UX/accessibility, performance, screenshots, and more. Built for applications and AI agents, with each request paid in USDC through x402.',
     )
     .setVersion('1.0')
-    .addServer('https://api.sitelenz.online')
+    .addServer(app.get(AppConfigService).publicBaseUrl)
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   // With Concordium on, paid routes can also answer 202.

@@ -29,6 +29,10 @@ function readPackageVersion(): string {
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
 export const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 
+/** Production values; a staging deployment overrides both. */
+export const DEFAULT_PUBLIC_BASE_URL = 'https://api.sitelenz.online';
+export const DEFAULT_CLOUDINARY_FOLDER = 'sitelenz';
+
 /** Concordium testnet CAIP-2 id [C11]. The only network allowed during the hackathon. */
 export const CONCORDIUM_TESTNET_NETWORK_ID =
   'ccd:4221332d34e1694168c2a0c0b3fd0f27';
@@ -55,6 +59,8 @@ export interface NetworkConfig {
 
 export interface AppConfiguration {
   version: string;
+  /** This deployment's public origin, without a trailing slash. */
+  publicBaseUrl: string;
   network: Network;
   networks: Record<Network, NetworkConfig>;
   database: {
@@ -68,6 +74,8 @@ export interface AppConfiguration {
     cloudName: string;
     apiKey: string;
     apiSecret: string;
+    /** Root folder of every upload. */
+    folder: string;
   };
   groq: {
     apiKey: string;
@@ -134,6 +142,7 @@ export interface ConcordiumConfig {
 
 export default (): AppConfiguration => ({
   version: readPackageVersion(),
+  publicBaseUrl: process.env.PUBLIC_BASE_URL || DEFAULT_PUBLIC_BASE_URL,
   network: (process.env.NETWORK as Network) ?? 'testnet',
   networks: {
     testnet: {
@@ -160,6 +169,7 @@ export default (): AppConfiguration => ({
     cloudName: process.env.CLOUDINARY_CLOUD_NAME ?? '',
     apiKey: process.env.CLOUDINARY_API_KEY ?? '',
     apiSecret: process.env.CLOUDINARY_API_SECRET ?? '',
+    folder: process.env.CLOUDINARY_FOLDER || DEFAULT_CLOUDINARY_FOLDER,
   },
   groq: {
     apiKey: process.env.GROQ_API_KEY ?? '',
