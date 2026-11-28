@@ -1,4 +1,4 @@
-# P3 - Verified agent + staging (27 to 29 Nov) - F1
+# P3 - Verified agent + staging (1 to 2 Dec) - F1
 
 Prerequisite: P2 approved, D3 and D5 decided.
 

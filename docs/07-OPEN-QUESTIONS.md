@@ -1,14 +1,16 @@
 # 07 - Open questions
 
-## Decisions for Daniel (needed before P1 runs, except where noted)
+## Decisions (all decided, 28 Nov 2026)
 
-| ID | Decision | Options | Recommendation |
-|---|---|---|---|
-| D1 | MCP shape (needed by P5) | A: local stdio package. B: hosted paid MCP via `@x402/mcp` [C38]. | A first. Works in today's clients. B as stretch, which also gives the card a real MCP entry. |
-| D2 | Testnet price asset and rate | CCD with a fixed `CONCORDIUM_PRICE_UNITS_PER_USD`; or USDR if Q3 gives a way to get test USDR | CCD. Pick a rate so the cheapest call costs a round number of CCD and Account C's faucet balance covers the demo. |
-| D3 | Where the registered card lives | `testnet.sitelenz.online/.well-known/agent-card.json` (staging) and keep production's `agent-card.json` as is; or replace production's too | Staging only during the hackathon. Production card changes at go-live. |
-| D4 | Facilitator placement | In-process adapter [C36]; or separate service like the Concordium sponsor tutorial | In-process. Fewer moving parts. Same trust boundary as Account A's key. |
-| D5 | Staging deploy method (needed by P3) | Second compose service on the same VM, new port, new subdomain; or another host | Second service on the VM, separate env file, separate DB schema or database. Agent prepares, Daniel applies. |
+| ID | Decision | Decided |
+|---|---|---|
+| D1 | MCP shape (needed by P5) | **Option A:** a local stdio MCP package. A hosted paid MCP via `@x402/mcp` [C38] is not planned. |
+| D2 | Testnet price asset and rate | **CCD, `CONCORDIUM_PRICE_UNITS_PER_USD=100000000`** (1 USD = 100 CCD). A test rate, not a market rate. |
+| D3 | Where the registered card lives | **`testnet.sitelenz.online`** (`/.well-known/agent-card.json`). Production's card changes only at go-live. |
+| D4 | Facilitator placement | **In-process** facilitator adapter [C36]. |
+| D5 | Staging deploy method (needed by P3) | **A second compose service on the same VM**, set up as its own compose project, never inside `deploy/compose.yml` (see "Staging deployment" in `02-ARCHITECTURE.md`). |
+
+Scope decision: **F5 is cut to payer recording only.** There is no P6 phase.
 
 ## Office hours, Tue 24 Nov 15:00 UTC (one at a time)
 

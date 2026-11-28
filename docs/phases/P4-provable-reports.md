@@ -1,4 +1,4 @@
-# P4 - Provable reports (29 Nov to 1 Dec) - F3
+# P4 - Provable reports (3 to 4 Dec) - F3
 
 Prerequisite: P3 approved (token id known).
 

@@ -1,4 +1,4 @@
-# P7 - Docs, demo, submission (6 to 8 Dec) - F6
+# P7 - Docs, demo, submission (7 to 8 Dec) - F6
 
 1. Discovery: replace hardcoded prices in `discovery.controller.ts` with catalog prices [C72]; add Concordium sections to `/llms.txt`, `/.well-known/x402`, `mcp.json` (if D1 = B), Swagger, README. `agent.json` unchanged. Flag off: production discovery output unchanged except the price fix; show Daniel the diff.
 2. README: architecture diagram, the two-account sponsor design, hashing rule, verify endpoints, MCP setup, testnet quickstart, honest limits (testnet identities [C63], self-hosted facilitator [C29a]).

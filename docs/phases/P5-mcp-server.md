@@ -1,4 +1,4 @@
-# P5 - MCP server (2 to 4 Dec) - F4
+# P5 - MCP server (5 to 6 Dec) - F4
 
 Prerequisite: P4 approved, D1 decided.
 

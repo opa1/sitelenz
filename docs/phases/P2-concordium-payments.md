@@ -1,4 +1,4 @@
-# P2 - Concordium payments (24 to 27 Nov) - F2
+# P2 - Concordium payments (28 to 30 Nov) - F2
 
 Prerequisite: P1 approved, A and B funded, D2 decided.
 
