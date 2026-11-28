@@ -2,6 +2,7 @@ import type { Queue } from 'bullmq';
 import type { FastifyRequest } from 'fastify';
 import type { PrismaService } from '../common/prisma/prisma.service';
 import type { UrlValidatorService } from '../common/utils/url-validator.service';
+import type { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import { setPaymentRecord } from '../x402/payment-record';
 import { setValidatedNormalizedUrl } from '../x402/validated-url';
 import type { AnalyzeJobData } from './analyze-job.interface';
@@ -60,5 +61,106 @@ describe('BaseAnalyzeController.createJob payment persistence', () => {
     expect(data).not.toHaveProperty('paymentNetwork');
     expect(data).not.toHaveProperty('payerAccount');
     expect(data).not.toHaveProperty('paymentTxHash');
+  });
+});
+
+describe('BaseAnalyzeController.createPaidJob', () => {
+  const params = {
+    txHash: 'tx1',
+    network: 'ccd:test',
+    payer: 'payer',
+    endpoint: 'technology',
+    url: 'https://example.com/',
+    webhookUrl: null,
+  };
+
+  function paid(status: 'queued' | 'completed' = 'queued') {
+    const job = {
+      id: 'job1',
+      endpoint: 'technology',
+      url: params.url,
+      normalizedUrl: params.url,
+      status,
+      createdAt: new Date(0),
+    };
+    const order: string[] = [];
+    const store = {
+      createJobOnce: jest.fn(() => Promise.resolve(job)),
+      markCompleted: jest.fn(() => {
+        order.push('completed');
+        return Promise.resolve();
+      }),
+    };
+    const add = jest.fn(() => {
+      order.push('queued');
+      return Promise.resolve();
+    });
+    const queue = { add } as unknown as Queue<AnalyzeJobData>;
+    const controller = new BaseAnalyzeController(
+      {} as PrismaService,
+      {} as UrlValidatorService,
+      queue,
+      queue,
+      queue,
+      queue,
+      queue,
+      queue,
+      queue,
+      queue,
+      queue,
+      queue,
+      store as unknown as ConcordiumPaymentStore,
+    );
+    return { controller, store, add, order };
+  }
+
+  it('creates through the store, queues under the job id, then completes', async () => {
+    const { controller, store, add, order } = paid();
+    await expect(controller.createPaidJob(params)).resolves.toMatchObject({
+      analyzeJobId: 'job1',
+      status: 'queued',
+    });
+    expect(store.createJobOnce).toHaveBeenCalledWith(
+      'tx1',
+      expect.objectContaining({ paymentTxHash: 'tx1', payerAccount: 'payer' }),
+    );
+    expect(add).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ analyzeJobId: 'job1' }),
+      { jobId: 'job1' },
+    );
+    expect(order).toEqual(['queued', 'completed']);
+  });
+
+  it('does not queue a job that has already been picked up', async () => {
+    const { controller, add } = paid('completed');
+    await controller.createPaidJob(params);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('leaves the payment pending when queueing fails', async () => {
+    const { controller, add, store } = paid();
+    add.mockRejectedValue(new Error('redis down'));
+    await expect(controller.createPaidJob(params)).rejects.toThrow(
+      'redis down',
+    );
+    expect(store.markCompleted).not.toHaveBeenCalled();
+  });
+
+  it('routes a paid Concordium request through the same method', async () => {
+    const { controller, store } = paid();
+    const req = {} as FastifyRequest;
+    setValidatedNormalizedUrl(req, params.url);
+    setPaymentRecord(req, {
+      paymentNetwork: 'ccd:test',
+      payerAccount: 'payer',
+      paymentTxHash: 'tx1',
+    });
+    await controller.createJob({
+      url: params.url,
+      endpoint: 'technology',
+      req,
+    });
+    expect(store.createJobOnce).toHaveBeenCalledTimes(1);
   });
 });

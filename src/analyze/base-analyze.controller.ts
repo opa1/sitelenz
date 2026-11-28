@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { AnalyzeJobStatus } from '@prisma/client';
@@ -10,6 +10,7 @@ import { AnalysisNotFailedException } from '../common/exceptions/analysis-not-fa
 import { generateAnalyzeJobId } from '../common/utils/id';
 import { getValidatedNormalizedUrl } from '../x402/validated-url';
 import { getPaymentRecord } from '../x402/payment-record';
+import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import {
   ANALYZE_AI_SUMMARY_JOB_NAME,
   ANALYZE_AI_SUMMARY_QUEUE,
@@ -45,6 +46,16 @@ export interface CreateAnalyzeJobParams {
   req: FastifyRequest;
 }
 
+/** A job that a settled Concordium transaction paid for. */
+export interface PaidJobParams {
+  txHash: string;
+  network: string;
+  payer: string | null;
+  endpoint: string;
+  url: string;
+  webhookUrl: string | null;
+}
+
 export type AnalyzeResultOutcome =
   | { ready: true; result: Record<string, unknown> }
   | { ready: false; pending: AnalyzeResultPendingResponseDto };
@@ -61,6 +72,36 @@ const JOB_NAME_BY_ENDPOINT: Record<AnalyzeEndpoint, string> = {
   standard: ANALYZE_STANDARD_JOB_NAME,
   full: ANALYZE_FULL_JOB_NAME,
 };
+
+function newJobData(
+  endpoint: string,
+  normalizedUrl: string,
+  webhookUrl: string | null,
+) {
+  return {
+    id: generateAnalyzeJobId(),
+    endpoint,
+    url: normalizedUrl,
+    normalizedUrl,
+    status: AnalyzeJobStatus.queued,
+    progressStage: 'queued',
+    webhookUrl,
+  };
+}
+
+function createdResponse(job: {
+  id: string;
+  status: AnalyzeJobStatus;
+  endpoint: string;
+  createdAt: Date;
+}): AnalyzeJobCreatedResponseDto {
+  return {
+    analyzeJobId: job.id,
+    status: job.status,
+    endpoint: job.endpoint,
+    createdAt: job.createdAt.toISOString(),
+  };
+}
 
 /**
  * Shared helper each per-endpoint controller injects and delegates to - not
@@ -92,6 +133,8 @@ export class BaseAnalyzeController {
     @InjectQueue(ANALYZE_STANDARD_QUEUE)
     standardQueue: Queue<AnalyzeJobData>,
     @InjectQueue(ANALYZE_FULL_QUEUE) fullQueue: Queue<AnalyzeJobData>,
+    // Provided only when CONCORDIUM_ENABLED=true.
+    @Optional() private readonly concordiumPayments?: ConcordiumPaymentStore,
   ) {
     this.queues = {
       technology: technologyQueue,
@@ -124,39 +167,76 @@ export class BaseAnalyzeController {
       normalizedUrl = validation.normalizedUrl;
     }
 
-    const analyzeJobId = generateAnalyzeJobId();
-    const job = await this.prisma.analyzeJob.create({
-      data: {
-        id: analyzeJobId,
+    // Set by X402Guard only when Concordium is enabled.
+    const payment = getPaymentRecord(params.req);
+    if (
+      this.concordiumPayments &&
+      payment?.paymentTxHash &&
+      payment.paymentNetwork.startsWith('ccd:')
+    ) {
+      return this.createPaidJob({
+        txHash: payment.paymentTxHash,
+        network: payment.paymentNetwork,
+        payer: payment.payerAccount,
         endpoint: params.endpoint,
         url: normalizedUrl,
-        normalizedUrl,
-        status: AnalyzeJobStatus.queued,
-        progressStage: 'queued',
         webhookUrl: params.webhookUrl ?? null,
-        // Set by X402Guard only when Concordium is enabled.
-        ...getPaymentRecord(params.req),
+      });
+    }
+
+    const job = await this.prisma.analyzeJob.create({
+      data: {
+        ...newJobData(
+          params.endpoint,
+          normalizedUrl,
+          params.webhookUrl ?? null,
+        ),
+        ...payment,
       },
     });
+    await this.enqueue(job);
+    return createdResponse(job);
+  }
 
-    const jobData: AnalyzeJobData = {
-      analyzeJobId,
-      endpoint: params.endpoint,
-      url: normalizedUrl,
-      normalizedUrl,
-    };
-    await this.queues[params.endpoint].add(
-      JOB_NAME_BY_ENDPOINT[params.endpoint],
-      jobData,
-      { jobId: analyzeJobId },
-    );
+  /**
+   * Creates and queues the job for a Concordium payment, exactly once per
+   * transaction hash. Shared by the paid request and the reconciler; calling it
+   * again returns the same job.
+   */
+  async createPaidJob(
+    params: PaidJobParams,
+  ): Promise<AnalyzeJobCreatedResponseDto> {
+    const payments = this.concordiumPayments;
+    if (!payments) throw new Error('Concordium payments are not enabled');
+    const job = await payments.createJobOnce(params.txHash, {
+      ...newJobData(params.endpoint, params.url, params.webhookUrl),
+      paymentNetwork: params.network,
+      payerAccount: params.payer,
+      paymentTxHash: params.txHash,
+    });
+    // BullMQ ignores a jobId it already holds. A job past 'queued' has been
+    // picked up, so it must not be added again.
+    if (job.status === AnalyzeJobStatus.queued) await this.enqueue(job);
+    await payments.markCompleted(params.txHash);
+    return createdResponse(job);
+  }
 
-    return {
+  private async enqueue(job: {
+    id: string;
+    endpoint: string;
+    url: string;
+    normalizedUrl: string;
+  }): Promise<void> {
+    const endpoint = job.endpoint as AnalyzeEndpoint;
+    const data: AnalyzeJobData = {
       analyzeJobId: job.id,
-      status: job.status,
-      endpoint: job.endpoint,
-      createdAt: job.createdAt.toISOString(),
+      endpoint,
+      url: job.url,
+      normalizedUrl: job.normalizedUrl,
     };
+    await this.queues[endpoint].add(JOB_NAME_BY_ENDPOINT[endpoint], data, {
+      jobId: job.id,
+    });
   }
 
   async getJob(id: string): Promise<AnalyzeJobStatusResponseDto> {

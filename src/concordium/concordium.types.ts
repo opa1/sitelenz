@@ -33,6 +33,8 @@ export interface ChainTransaction {
   transactionType?: string;
   /** Raw registered bytes as hex (RegisterData only). */
   registeredDataHex?: string;
+  /** Present for a successful CCD transfer. */
+  transfer?: { to: string; amountMicroCcd: string };
 }
 
 export interface SubmittedTransaction {

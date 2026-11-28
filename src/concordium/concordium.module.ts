@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConcordiumClientAdapter } from './concordium-client.adapter';
 import { ConcordiumHealthService } from './concordium-health.service';
+import { ConcordiumPaymentStore } from './concordium-payment.store';
 import { FacilitatorAdapter } from './facilitator.adapter';
 import { RegistryService } from './registry.service';
 
@@ -12,12 +13,14 @@ import { RegistryService } from './registry.service';
  */
 @Module({
   providers: [
+    ConcordiumPaymentStore,
     ConcordiumClientAdapter,
     FacilitatorAdapter,
     RegistryService,
     ConcordiumHealthService,
   ],
   exports: [
+    ConcordiumPaymentStore,
     ConcordiumClientAdapter,
     FacilitatorAdapter,
     RegistryService,

@@ -13,6 +13,7 @@ import { ThrottlerException } from '@nestjs/throttler';
 import { encodePaymentRequiredHeader } from '@x402/core/http';
 import type { PaymentRequired } from '@x402/core/types';
 import { X402PaymentRequiredException } from '../../x402/exceptions/x402-payment-required.exception';
+import { ConcordiumPaymentPendingException } from '../../x402/exceptions/concordium-payment-pending.exception';
 import { InvalidUrlException } from '../exceptions/invalid-url.exception';
 import { CapacityExceededException } from '../exceptions/capacity-exceeded.exception';
 import { AnalysisNotFailedException } from '../exceptions/analysis-not-failed.exception';
@@ -43,6 +44,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
           encodePaymentRequiredHeader(paymentRequired),
         )
         .send(paymentRequired);
+      return;
+    }
+
+    // A 202 outcome, not an error: sent as is.
+    if (exception instanceof ConcordiumPaymentPendingException) {
+      void reply.status(exception.getStatus()).send(exception.getResponse());
       return;
     }
 

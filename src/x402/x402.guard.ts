@@ -5,11 +5,19 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { x402ResourceServer, ResourceConfig } from '@x402/core/server';
-import type { Network, PaymentPayload } from '@x402/core/types';
+import type {
+  Network,
+  PaymentPayload,
+  PaymentRequirements,
+} from '@x402/core/types';
+import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
+import { runWithSubmissionListener } from '../concordium/submission-context';
+import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
 import { toAtomicAmount } from './atomic-amount';
 import { setPaymentRecord } from './payment-record';
 import {
@@ -20,7 +28,10 @@ import { AppConfigService } from '../config';
 import { UrlValidatorService } from '../common/utils/url-validator.service';
 import { InvalidUrlException } from '../common/exceptions/invalid-url.exception';
 import { buildBazaarDiscoveryExtension } from './bazaar-discovery';
-import { setValidatedNormalizedUrl } from './validated-url';
+import {
+  getValidatedNormalizedUrl,
+  setValidatedNormalizedUrl,
+} from './validated-url';
 import {
   ALGORAND_MAINNET_NETWORK,
   ALGORAND_TESTNET_NETWORK,
@@ -51,6 +62,8 @@ export class X402Guard implements CanActivate {
     private readonly appConfigService: AppConfigService,
     private readonly reflector: Reflector,
     private readonly urlValidator: UrlValidatorService,
+    // Provided only when CONCORDIUM_ENABLED=true.
+    @Optional() private readonly concordiumPayments?: ConcordiumPaymentStore,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -249,17 +262,38 @@ export class X402Guard implements CanActivate {
 
     this.callerPolicyHookBeforeSettle(verifyResult.payer);
 
-    const settleResult = await this.resourceServer.settlePayment(
-      paymentPayload,
-      matched,
-    );
+    // For Concordium, the transaction is persisted before it is submitted, so
+    // an unconfirmed settlement is finished later by the reconciler.
+    let recordedTx: string | undefined;
+    const settle = () =>
+      this.resourceServer.settlePayment(paymentPayload, matched);
+    const settleResult = await (
+      isConcordiumPayment
+        ? runWithSubmissionListener(async (txHash) => {
+            const outcome = await this.recordPayment(txHash, {
+              endpoint: analyzeEndpoint,
+              request,
+              requirements: matched,
+              payload: paymentPayload,
+              payer: verifyResult.payer,
+            });
+            recordedTx = txHash;
+            // Never submit a recorded transaction a second time.
+            if (outcome === 'exists') {
+              throw new Error('payment_already_recorded');
+            }
+          }, settle)
+        : settle()
+    ).catch(async (error: unknown) => {
+      if (recordedTx) throw await this.pending(recordedTx);
+      throw error;
+    });
     if (!settleResult.success) {
-      if (isConcordiumPayment && settleResult.transaction) {
-        // Submitted but not confirmed (for example a finalization timeout):
-        // the payer may still be charged. Logged so it can be reconciled.
-        this.logger.error(
-          `Concordium settlement failed after submission: tx=${settleResult.transaction} payer=${settleResult.payer ?? 'unknown'} reason=${settleResult.errorReason ?? 'unknown'}`,
+      if (recordedTx) {
+        this.logger.warn(
+          `Concordium settlement not confirmed: tx=${recordedTx} reason=${settleResult.errorReason ?? 'unknown'}`,
         );
+        throw await this.pending(recordedTx);
       }
       throw new X402PaymentRequiredException(
         await this.resourceServer.createPaymentRequiredResponse(
@@ -276,7 +310,7 @@ export class X402Guard implements CanActivate {
       setPaymentRecord(request, {
         paymentNetwork: matched.network,
         payerAccount: settleResult.payer ?? verifyResult.payer ?? null,
-        paymentTxHash: settleResult.transaction || null,
+        paymentTxHash: recordedTx ?? (settleResult.transaction || null),
       });
     }
 
@@ -295,6 +329,66 @@ export class X402Guard implements CanActivate {
    * before money moves. F5/P6 is cut, so only the payer is recorded.
    */
   private callerPolicyHookBeforeSettle(_payer: string | undefined): void {}
+
+  /** Persists a Concordium payment just before its transaction is sent. */
+  private async recordPayment(
+    txHash: string,
+    payment: {
+      endpoint: string;
+      request: FastifyRequest;
+      requirements: PaymentRequirements;
+      payload: PaymentPayload;
+      payer: string | undefined;
+    },
+  ): Promise<'created' | 'exists'> {
+    const store = this.concordiumPayments;
+    const body = payment.request.body as { webhookUrl?: unknown } | undefined;
+    const url = getValidatedNormalizedUrl(payment.request);
+    const expiry = (
+      payment.payload.payload as {
+        signedTransaction?: { header?: { expiry?: unknown } };
+      }
+    ).signedTransaction?.header?.expiry;
+    try {
+      if (!store || !url || !payment.payer || typeof expiry !== 'number') {
+        throw new Error('incomplete payment');
+      }
+      return await store.record({
+        txHash,
+        network: payment.requirements.network,
+        payer: payment.payer,
+        endpoint: payment.endpoint,
+        url,
+        webhookUrl:
+          typeof body?.webhookUrl === 'string' ? body.webhookUrl : null,
+        offer: { ...payment.requirements },
+        expiresAt: new Date(expiry * 1000),
+      });
+    } catch (error) {
+      this.logger.error(
+        `Cannot record Concordium payment ${txHash}; it was not submitted: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      // The facilitator echoes this message to the client: no internals.
+      throw new Error('payment_record_unavailable');
+    }
+  }
+
+  /** The 202 answer for a recorded payment that is not confirmed. */
+  private async pending(
+    txHash: string,
+  ): Promise<ConcordiumPaymentPendingException> {
+    const record = await this.concordiumPayments
+      ?.find(txHash)
+      .catch(() => null);
+    return new ConcordiumPaymentPendingException({
+      status: record?.status ?? 'pending',
+      txHash,
+      statusUrl: `/v1/payments/concordium/${txHash}`,
+      analyzeJobId: record?.analyzeJobId ?? null,
+      message:
+        'Payment submitted but not confirmed yet. Do not pay again; check statusUrl.',
+    });
+  }
 
   /** The Concordium payment option for an endpoint priced at `priceUsd`. */
   private concordiumOption(priceUsd: number) {

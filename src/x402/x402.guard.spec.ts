@@ -10,6 +10,9 @@ import type {
 import type { AppConfigService } from '../config';
 import type { UrlValidatorService } from '../common/utils/url-validator.service';
 import type { FacilitatorAdapter } from '../concordium/facilitator.adapter';
+import type { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
+import { announceSubmission } from '../concordium/submission-context';
+import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
 import { getPaymentRecord } from './payment-record';
 import { createResourceServer } from './x402-resource-server.factory';
 import { ALGORAND_TESTNET_NETWORK } from './x402.constants';
@@ -41,7 +44,7 @@ jest.mock('@x402/avm/exact/server', () => ({
       Promise.resolve(requirements);
   },
 }));
-const CCD = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
+const CCD = 'ccd:4221332d34e1694168c2a0c0b3fd0f27' as const;
 const ACCOUNT_A = 'account-a';
 const ACCOUNT_B = 'account-b';
 
@@ -130,14 +133,16 @@ function fakeConcordium(feePayer = ACCOUNT_B) {
     settle: jest.fn<
       ReturnType<FacilitatorClient['settle']>,
       Parameters<FacilitatorClient['settle']>
-    >(() =>
-      Promise.resolve({
+    >(async () => {
+      // Like the real signer: the hash is announced, then submitted.
+      await announceSubmission('ccd-tx');
+      return {
         success: true,
         transaction: 'ccd-tx',
         network: CCD,
         payer: 'ccd-payer',
-      }),
-    ),
+      };
+    }),
   };
   const scheme: SchemeNetworkServer = {
     scheme: 'exact',
@@ -162,7 +167,22 @@ function fakeConcordium(feePayer = ACCOUNT_B) {
   return { client, adapter };
 }
 
+function fakeStore() {
+  const recorded = new Map<string, { status: string }>();
+  return {
+    record: jest.fn((payment: { txHash: string }) => {
+      if (recorded.has(payment.txHash)) return Promise.resolve('exists');
+      recorded.set(payment.txHash, { status: 'pending' });
+      return Promise.resolve('created');
+    }),
+    find: jest.fn((txHash: string) =>
+      Promise.resolve(recorded.get(txHash) ?? null),
+    ),
+  };
+}
+
 async function build(enabled: boolean) {
+  const store = fakeStore();
   const config = configFor(enabled);
   const concordium = fakeConcordium();
   const resourceServer: x402ResourceServer = await createResourceServer(
@@ -179,8 +199,9 @@ async function build(enabled: boolean) {
     config,
     { getAllAndOverride: () => 'technology' } as unknown as Reflector,
     urlValidator,
+    enabled ? (store as unknown as ConcordiumPaymentStore) : undefined,
   );
-  return { guard, concordium: concordium.client };
+  return { guard, concordium: concordium.client, store };
 }
 
 function call(guard: X402Guard, paymentHeader?: string, method = 'POST') {
@@ -213,7 +234,15 @@ async function challenge(guard: X402Guard): Promise<PaymentRequired> {
 }
 
 const paymentFor = (accepted: PaymentRequirements) =>
-  encodePaymentSignatureHeader({ x402Version: 2, accepted, payload: {} });
+  encodePaymentSignatureHeader({
+    x402Version: 2,
+    accepted,
+    payload: {
+      signedTransaction: {
+        header: { sender: 'ccd-payer', nonce: 1, expiry: 2_000_000_000 },
+      },
+    },
+  });
 
 describe('X402Guard with Concordium', () => {
   const realFetch = global.fetch;
@@ -369,6 +398,128 @@ describe('X402Guard with Concordium', () => {
       await expect(result).rejects.toBeInstanceOf(X402PaymentRequiredException);
       expect(concordium.verify).not.toHaveBeenCalled();
       expect(concordium.settle).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('recording and unconfirmed settlements', () => {
+    const pay = async () => {
+      const built = await build(true);
+      const { accepts } = await challenge(built.guard);
+      return { ...built, accepts };
+    };
+    const pendingBody = async (result: Promise<boolean>) => {
+      const error: unknown = await result.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConcordiumPaymentPendingException);
+      const exception = error as ConcordiumPaymentPendingException;
+      expect(exception.getStatus()).toBe(202);
+      return exception.getResponse();
+    };
+
+    it('records the transaction and offer before it is submitted', async () => {
+      const { guard, concordium, store, accepts } = await pay();
+      const order: string[] = [];
+      store.record.mockImplementation(() => {
+        order.push('recorded');
+        return Promise.resolve('created');
+      });
+      concordium.settle.mockImplementation(async () => {
+        await announceSubmission('ccd-tx');
+        order.push('submitted');
+        return { success: true, transaction: 'ccd-tx', network: CCD };
+      });
+
+      await call(guard, paymentFor(accepts[1])).result;
+
+      expect(order).toEqual(['recorded', 'submitted']);
+      expect(store.record).toHaveBeenCalledWith({
+        txHash: 'ccd-tx',
+        network: CCD,
+        payer: 'ccd-payer',
+        endpoint: 'technology',
+        url: 'https://example.com/',
+        webhookUrl: null,
+        offer: accepts[1],
+        expiresAt: new Date(2_000_000_000_000),
+      });
+    });
+
+    it.each([
+      [
+        'a finalization timeout',
+        () =>
+          Promise.resolve({
+            success: false,
+            errorReason: 'finalization_failed: timeout',
+            transaction: 'ccd-tx',
+            network: CCD,
+          }),
+      ],
+      ['a thrown error', () => Promise.reject(new Error('connection lost'))],
+    ])('answers 202 pending, not 402, after %s', async (_label, outcome) => {
+      const { guard, concordium, accepts } = await pay();
+      concordium.settle.mockImplementation(async () => {
+        await announceSubmission('ccd-tx');
+        return outcome();
+      });
+
+      const { result, request } = call(guard, paymentFor(accepts[1]));
+      await expect(pendingBody(result)).resolves.toMatchObject({
+        status: 'pending',
+        txHash: 'ccd-tx',
+        statusUrl: '/v1/payments/concordium/ccd-tx',
+      });
+      expect(getPaymentRecord(request)).toBeUndefined();
+    });
+
+    it('does not submit when the payment cannot be recorded', async () => {
+      const { guard, concordium, store, accepts } = await pay();
+      store.record.mockRejectedValue(new Error('database detail'));
+      const submit = jest.fn();
+      concordium.settle.mockImplementation(async () => {
+        try {
+          await announceSubmission('ccd-tx');
+        } catch (error) {
+          // What the package does with a failing submitTransaction.
+          return {
+            success: false,
+            errorReason: `submission_failed: ${(error as Error).message}`,
+            transaction: '',
+            network: CCD,
+          };
+        }
+        submit();
+        return { success: true, transaction: 'ccd-tx', network: CCD };
+      });
+
+      await expect(
+        call(guard, paymentFor(accepts[1])).result,
+      ).rejects.toMatchObject({
+        response: { error: 'submission_failed: payment_record_unavailable' },
+      });
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it('does not submit a transaction that is already recorded', async () => {
+      const { guard, concordium, store, accepts } = await pay();
+      await call(guard, paymentFor(accepts[1])).result;
+      const submit = jest.fn();
+      concordium.settle.mockImplementation(async () => {
+        await announceSubmission('ccd-tx');
+        submit();
+        return { success: true, transaction: 'ccd-tx', network: CCD };
+      });
+
+      await expect(
+        pendingBody(call(guard, paymentFor(accepts[1])).result),
+      ).resolves.toMatchObject({ txHash: 'ccd-tx' });
+      expect(submit).not.toHaveBeenCalled();
+      expect(store.record).toHaveBeenCalledTimes(2);
+    });
+
+    it('records nothing for an Algorand payment', async () => {
+      const { guard, store, accepts } = await pay();
+      await call(guard, paymentFor(accepts[0])).result;
+      expect(store.record).not.toHaveBeenCalled();
     });
   });
 

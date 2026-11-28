@@ -98,3 +98,35 @@ model AnalyzeWebhookDelivery {
   @@index([analyzeJobId])
   @@map("analyze_webhook_deliveries")
 }
+
+enum ConcordiumPaymentStatus {
+  pending
+  completed
+  failed
+}
+
+// A Concordium settlement, written BEFORE its transaction is submitted so that
+// a finalization timeout or a crash can never lose a paid request. New table;
+// nothing existing changes.
+model ConcordiumPayment {
+  txHash        String                  @id
+  network       String
+  payer         String
+  endpoint      String
+  url           String
+  webhookUrl    String?
+  // The payment requirements the buyer accepted.
+  offer         Json
+  // Transaction expiry: after this an unknown hash can never be included.
+  expiresAt     DateTime
+  status        ConcordiumPaymentStatus @default(pending)
+  // Set once, in the same database transaction that creates the job.
+  analyzeJobId  String?                 @unique
+  failureReason String?
+  lastCheckedAt DateTime?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  @@index([status, lastCheckedAt])
+  @@map("concordium_payments")
+}

@@ -169,6 +169,10 @@ export class ConcordiumClientAdapter {
           transactionType?: string;
           sender?: { toString(): string };
           dataRegistered?: { data?: string };
+          transfer?: {
+            to?: { toString(): string };
+            amount?: { microCcdAmount: bigint };
+          };
         }
       | null
       | undefined;
@@ -182,6 +186,13 @@ export class ConcordiumClientAdapter {
       sender: summary?.sender?.toString(),
       transactionType: summary?.transactionType,
       registeredDataHex: summary?.dataRegistered?.data,
+      transfer:
+        summary?.transfer?.to && summary.transfer.amount
+          ? {
+              to: summary.transfer.to.toString(),
+              amountMicroCcd: String(summary.transfer.amount.microCcdAmount),
+            }
+          : undefined,
     };
   }
 

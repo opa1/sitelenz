@@ -97,6 +97,12 @@ async function payOnce(endpoint, option, paidFetch) {
   const elapsed = Date.now() - startedAt;
   const text = await response.text();
   const receiptHeader = response.headers.get('payment-response');
+  if (response.status === 202) {
+    const pending = JSON.parse(text);
+    throw new Error(
+      `${endpoint}: payment submitted but not confirmed. Do NOT pay again; check ${api}${pending.statusUrl}`,
+    );
+  }
   if (!response.ok || !receiptHeader) {
     throw new Error(
       `${endpoint}: HTTP ${response.status} after ${elapsed} ms: ${text.slice(0, 400)}`,

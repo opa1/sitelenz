@@ -90,6 +90,16 @@ Order of options and whether the Algorand 402 body changes at all must be checke
 
 ## Flows
 
+### Paying on Concordium: unconfirmed settlements
+Settlement waits up to 60 s for finality, so a payment can succeed after the request has given up.
+1. Before a transaction is submitted, its hash is computed locally and stored in `concordium_payments` with the accepted offer, endpoint, URL and webhook URL. If it cannot be stored, it is not submitted.
+2. Confirmed in time: the job is created through the same exactly-once path as step 4, and the buyer gets 200.
+3. Not confirmed (timeout, lost connection, failed job creation): the buyer gets **202** with the transaction hash and `statusUrl`, never a 402, so a client does not pay again. A crash leaves the same stored record.
+4. The reconciler runs at startup and every 30 s. For each pending payment it reads the transaction by hash: finalized and matching the offer (sender, recipient, amount) creates the job **once** per hash (conditional claim and job insert in one database transaction); a failed or different transaction, or a hash still unknown 120 s after its expiry, marks it failed. An unreachable node never fails a payment.
+5. `GET /v1/payments/concordium/:txHash` returns `pending`, `completed` (with `analyzeJobId`) or `failed`. Transaction hashes are public on chain, so anyone who sees one can learn the job id. The response omits payer and URLs.
+
+Only CCD offers are reconciled; a token offer stays pending and is logged. The settlement lock and the schedule assume one API instance.
+
 ### Anchoring (F3)
 1. `completeJob` runs as today. After it commits, if enabled, enqueue `report-anchor` with the job id. Never inside the completion transaction; never able to fail the job.
 2. Processor: load stored result, canonical hash, build payload, assert `< 256` bytes [C59], RegisterData from A, wait for finalization, save tx hash and status. Retries with backoff; final failure sets `failed`.

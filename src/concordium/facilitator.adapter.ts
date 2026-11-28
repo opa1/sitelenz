@@ -11,10 +11,24 @@ import type {
 } from '@x402/core/types';
 import { AppConfigService } from '../config';
 import { withConcordiumGuards } from './facilitator-guards';
+import { withSubmissionRecording } from './recording-signer';
 
 const FINALIZATION_TIMEOUT_MS = 60_000;
 /** The package caps expiry at min(this, maxTimeoutSeconds) (ledger C20). */
 const MAX_EXPIRY_OFFSET_SECONDS = 600;
+
+type SignedTransactionJson = Parameters<
+  typeof import('@concordium/web-sdk/transactions').Transaction.signableFromJSON
+>[0];
+
+/** The hash the signed transaction will have on chain, computed locally. */
+async function transactionHash(signed: SignedTransactionJson): Promise<string> {
+  const { Transaction } = await import('@concordium/web-sdk/transactions');
+  const finalized = Transaction.finalize(Transaction.signableFromJSON(signed));
+  return Buffer.from(Transaction.getAccountTransactionHash(finalized)).toString(
+    'hex',
+  );
+}
 
 /**
  * Runs the Concordium x402 facilitator inside SiteLenz (decision D4, C36) with
@@ -87,7 +101,8 @@ export class FacilitatorAdapter {
       },
     );
     const scheme = new ExactConcordiumScheme({
-      signer,
+      // Every transaction is recorded before it is submitted.
+      signer: withSubmissionRecording(signer, transactionHash),
       requireFinalization: true,
       finalizationTimeoutMs: FINALIZATION_TIMEOUT_MS,
       maxExpiryOffsetSeconds: Math.min(

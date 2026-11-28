@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { AppConfigService } from '../config';
 import { ConcordiumModule } from './concordium.module';
 import { ConcordiumClientAdapter } from './concordium-client.adapter';
@@ -41,8 +42,11 @@ const fakeConfig = {
 
 @Global()
 @Module({
-  providers: [{ provide: AppConfigService, useValue: fakeConfig }],
-  exports: [AppConfigService],
+  providers: [
+    { provide: AppConfigService, useValue: fakeConfig },
+    { provide: PrismaService, useValue: {} },
+  ],
+  exports: [AppConfigService, PrismaService],
 })
 class FakeConfigModule {}
 

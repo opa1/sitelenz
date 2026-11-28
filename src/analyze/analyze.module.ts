@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { QueueModule } from '../queue/queue.module';
+import { ConcordiumModule } from '../concordium/concordium.module';
+import { isConcordiumEnabled } from '../config';
 import { CrawlCacheService } from './crawl-cache.service';
 import { AnalyzeWebhookService } from './analyze-webhook.service';
 import { AnalyzeWebhookProcessor } from './analyze-webhook.processor';
@@ -15,7 +17,11 @@ import { DiscoveryController } from './discovery.controller';
 // BaseAnalyzeController helper their own controllers delegate to. The only
 // controller registered here directly is the plain GET /v1/analyze catalog.
 @Module({
-  imports: [QueueModule],
+  imports: [
+    QueueModule,
+    // Provides the Concordium payment store to BaseAnalyzeController.
+    ...(isConcordiumEnabled() ? [ConcordiumModule] : []),
+  ],
   controllers: [DiscoveryController],
   providers: [
     CrawlCacheService,
