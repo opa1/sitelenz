@@ -1,6 +1,6 @@
 # SiteLenz Agent Card
 
-`sitelenz.agent-card.json` is the card to register on the Concordium testnet agent registry. It is served byte for byte and never generated at runtime. **Any change needs a new hash and a `build_set_agent_uri` transaction.** Never reformat it; `.gitattributes` stops line-ending conversion.
+`sitelenz.agent-card.json` is the card to register on the Concordium testnet agent registry. With `CONCORDIUM_ENABLED=true` it is served byte for byte at `/.well-known/agent-card.json`; it is never generated at runtime. **Any change needs a new hash and a `build_set_agent_uri` transaction.** Never reformat it; `.gitattributes` stops line-ending conversion.
 
 | | |
 |---|---|

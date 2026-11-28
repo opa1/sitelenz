@@ -121,7 +121,9 @@ Only CCD offers are reconciled; a token offer stays pending and is logged. The s
 SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET .../:id/result`, without the `proof` block. Hex lowercase.
 
 ### Agent Card serving
-Read `agent-card/sitelenz.agent-card.json` once as a Buffer and send it unchanged with `content-type: application/json`. No JSON parse or stringify. HTTP compression should be decoded by the verifier before hashing, but that is UNVERIFIED: P3 must confirm `verify_agent_card` returns `match: true` against the live URL, and disable compression on that route if it does not.
+With `CONCORDIUM_ENABLED=true`, `GET /.well-known/agent-card.json` reads `agent-card/sitelenz.agent-card.json` once at boot as a Buffer and sends it unchanged, with `content-type: application/json` and `cache-control: no-transform`. The bytes are never re-serialized (the file is parsed once, only to warn if its URL is not this deployment's). A missing file stops the boot. With the flag off the generated discovery document is served, as before; `/.well-known/agent.json` is unchanged either way.
+
+Nothing compresses the response: the app has no compression plugin and the staging Caddy block has no `encode` (both tested). How the verifier treats a compressed response is UNVERIFIED, so P3 must still confirm `verify_agent_card` returns `match: true` against the live URL, and step 9 of `staging/README.md` checks the proxy.
 
 The card bytes must never be line-ending converted (`.gitattributes` marks `agent-card/**` as `-text`), because verification hashes the served bytes and a single LF/CRLF change breaks the match.
 

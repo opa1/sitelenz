@@ -10,7 +10,7 @@ import { DiscoveryController } from './discovery.controller';
 
 const appConfig = (publicBaseUrl: string) => ({
   provide: AppConfigService,
-  useValue: { publicBaseUrl },
+  useValue: { publicBaseUrl, concordiumEnabled: false },
 });
 
 describe('DiscoveryController', () => {

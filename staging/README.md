@@ -7,7 +7,7 @@ Daniel reviews and runs these. Nothing here runs from CI. It shares the producti
 **Stop at the first command that fails or prints something unexpected.** Run no command from `deploy/`.
 
 ## Before you start
-- The image must contain the agent card route (P3 step 5). **It does not yet:** until then `/.well-known/agent-card.json` on staging serves the generated discovery document, whose hash is not the card's. Do not register against that.
+- The build check (`.github/workflows/build-check.yml`) must have passed for the commit you deploy.
 - Have ready: a Testnet Algorand address, a separate Groq API key, Cloudinary credentials, the Redis password, Account A and B addresses and keys (testnet).
 - Do not push or merge to `main` while building (a production deploy prunes unused images).
 - A public staging origin with Algorand testnet payments will be listed in the facilitator's discovery catalog. Make an Algorand payment there only if that is acceptable.
@@ -126,9 +126,13 @@ curl -fsS https://api.sitelenz.online/health
 curl -fsS https://staging.sitelenz.online/health            # has a "concordium" block
 curl -s -X POST https://staging.sitelenz.online/v1/analyze/technology    # two payment options
 curl -s https://staging.sitelenz.online/.well-known/x402 | head -c 600
-curl -s -H 'Accept-Encoding: identity' https://staging.sitelenz.online/.well-known/agent-card.json | sha256sum
-# After P3 step 5 this must equal the card hash in agent-card/README.md.
+# The card: asking for compression must change nothing.
+URL=https://staging.sitelenz.online/.well-known/agent-card.json
+curl -s -H 'Accept-Encoding: identity' $URL | sha256sum
+curl -s -H 'Accept-Encoding: gzip, br, zstd' $URL | sha256sum
+curl -sD - -o /dev/null -H 'Accept-Encoding: gzip, br, zstd' $URL
 ```
+Both hashes must equal the one in `agent-card/README.md`, and the headers must show no `content-encoding`. If they differ, a proxy setting (for example a global `encode`) is altering the response: stop, and do not register.
 
 ## Updating staging
 Repeat steps 1 and 3 with the new commit, then 6 and 7. Afterwards remove the old `sitelenz-staging-keep-*` containers and old staging images by name. Never run `docker system prune` or `docker container prune` on this server.

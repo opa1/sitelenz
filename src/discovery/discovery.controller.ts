@@ -1,8 +1,9 @@
-import { Controller, Get, Header, Req, Res } from '@nestjs/common';
+import { Controller, Get, Header, Logger, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppConfigService } from '../config';
+import { loadRegisteredAgentCard } from './registered-agent-card';
 
 const PRODUCT_NAME = 'SiteLenz';
 const PRODUCT_TITLE = 'SiteLenz - Website Intelligence API';
@@ -119,10 +120,18 @@ Interactive docs: ${baseUrl}/docs
 export class DiscoveryController {
   private readonly baseUrl: string;
   private readonly ogImageUrl: string;
+  /** The committed card's bytes; only while Concordium is enabled. */
+  private readonly registeredCard?: Buffer;
 
   constructor(appConfig: AppConfigService) {
     this.baseUrl = appConfig.publicBaseUrl;
     this.ogImageUrl = `${this.baseUrl}/og-image.png`;
+    if (appConfig.concordiumEnabled) {
+      this.registeredCard = loadRegisteredAgentCard(
+        this.baseUrl,
+        new Logger(DiscoveryController.name),
+      );
+    }
   }
 
   @Get()
@@ -297,9 +306,19 @@ export class DiscoveryController {
     return agentCardDocument(this.baseUrl);
   }
 
+  /**
+   * With Concordium on, this URL is the registered agent's `agent_uri`: the
+   * registry hashes the response body, so the committed file goes out byte for
+   * byte, never parsed or re-serialized. `no-transform` tells intermediaries
+   * not to re-encode it. Otherwise the generated document, as always.
+   */
   @Get('.well-known/agent-card.json')
-  agentCard() {
-    return agentCardDocument(this.baseUrl);
+  agentCard(@Res({ passthrough: true }) reply: FastifyReply) {
+    if (!this.registeredCard) return agentCardDocument(this.baseUrl);
+    reply
+      .header('Content-Type', 'application/json')
+      .header('Cache-Control', 'no-transform');
+    return this.registeredCard;
   }
 
   @Get('.well-known/mcp.json')

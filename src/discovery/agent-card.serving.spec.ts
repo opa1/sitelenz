@@ -1,0 +1,172 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { get, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { Test } from '@nestjs/testing';
+import {
+  FastifyAdapter,
+  NestFastifyApplication,
+} from '@nestjs/platform-fastify';
+import fastifyCors from '@fastify/cors';
+import fastifyStatic from '@fastify/static';
+import { AppConfigService } from '../config';
+import { DiscoveryController } from './discovery.controller';
+import {
+  AGENT_CARD_FILE,
+  loadRegisteredAgentCard,
+} from './registered-agent-card';
+
+const root = join(__dirname, '../..');
+const file = readFileSync(join(root, AGENT_CARD_FILE));
+const sha256 = (bytes: Buffer) =>
+  createHash('sha256').update(bytes).digest('hex');
+const PATH = '/.well-known/agent-card.json';
+
+interface Raw {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: Buffer;
+}
+
+async function start(concordiumEnabled: boolean, publicBaseUrl: string) {
+  const moduleRef = await Test.createTestingModule({
+    controllers: [DiscoveryController],
+    providers: [
+      {
+        provide: AppConfigService,
+        useValue: { publicBaseUrl, concordiumEnabled },
+      },
+    ],
+  }).compile();
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(
+    new FastifyAdapter({ trustProxy: true }),
+  );
+  // The plugins main.ts registers that see this response.
+  await app.register(fastifyCors, { origin: '*' });
+  await app.register(fastifyStatic, { root: join(root, 'public') });
+  await app.listen(0, '127.0.0.1');
+  const { port } = app.getHttpServer().address() as AddressInfo;
+
+  // node:http, not fetch: fetch would decompress and hide an encoded body.
+  const request = (headers: Record<string, string> = {}) =>
+    new Promise<Raw>((resolve, reject) => {
+      get({ host: '127.0.0.1', port, path: PATH, headers }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          }),
+        );
+      }).on('error', reject);
+    });
+  return { app, request };
+}
+
+describe('Agent Card serving, Concordium on', () => {
+  let server: Awaited<ReturnType<typeof start>>;
+  beforeAll(async () => {
+    server = await start(true, 'https://staging.sitelenz.online');
+  });
+  afterAll(() => server.app.close());
+
+  it('sha256(served bytes) == sha256(file)', async () => {
+    const res = await server.request();
+    expect(res.status).toBe(200);
+    expect(sha256(res.body)).toBe(sha256(file));
+    expect(res.body.equals(file)).toBe(true);
+    expect(res.headers['content-length']).toBe(String(file.length));
+  });
+
+  it.each(['gzip', 'br', 'deflate', 'zstd', 'gzip, deflate, br, zstd', '*'])(
+    'sends the same unencoded bytes when asked for %s',
+    async (encoding) => {
+      const res = await server.request({ 'accept-encoding': encoding });
+      expect(res.headers['content-encoding']).toBeUndefined();
+      expect(sha256(res.body)).toBe(sha256(file));
+    },
+  );
+
+  it.each([
+    ['a browser', { accept: 'text/html', 'user-agent': 'Mozilla/5.0' }],
+    ['another origin', { origin: 'https://elsewhere.example' }],
+    ['a range request', { range: 'bytes=0-9' }],
+  ])('sends the whole file to %s', async (_label, headers) => {
+    const res = await server.request(headers);
+    expect(res.status).toBe(200);
+    expect(res.body.equals(file)).toBe(true);
+  });
+
+  it('is JSON and forbids transformation', async () => {
+    const { headers } = await server.request();
+    expect(headers['content-type']).toMatch(/^application\/json/);
+    expect(headers['cache-control']).toBe('no-transform');
+  });
+});
+
+describe('loadRegisteredAgentCard', () => {
+  it.each([
+    ['https://staging.sitelenz.online', 0],
+    ['https://api.sitelenz.online', 1],
+  ])('on %s warns %i time(s) about the card URL', (origin, warnings) => {
+    const warn = jest.fn();
+    expect(loadRegisteredAgentCard(origin, { warn }).equals(file)).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(warnings);
+  });
+});
+
+describe('Agent Card serving, Concordium off (production)', () => {
+  const baseline = (name: string) =>
+    readFileSync(
+      join(root, 'docs/baseline/pre-p1', `well-known-agent-card.${name}`),
+    );
+  let server: Awaited<ReturnType<typeof start>>;
+  beforeAll(async () => {
+    server = await start(false, 'https://api.sitelenz.online');
+  });
+  afterAll(() => server.app.close());
+
+  it('is byte-identical to the baseline body, with the same headers', async () => {
+    const res = await server.request({ accept: '*/*' });
+    expect(res.body.equals(baseline('body'))).toBe(true);
+
+    const expected = Object.fromEntries(
+      baseline('headers.txt')
+        .toString('utf8')
+        .split(/\r?\n/)
+        .filter((line) => /^(content-type|content-length):/i.test(line))
+        .map((line) => line.toLowerCase().split(': ') as [string, string]),
+    );
+    expect(res.headers).toMatchObject(expected);
+    expect(Object.keys(expected)).toHaveLength(2);
+    expect(res.headers['cache-control']).toBeUndefined();
+    expect(res.headers['content-encoding']).toBeUndefined();
+  });
+});
+
+describe('the image and the server do not alter the card', () => {
+  const read = (name: string) => readFileSync(join(root, name), 'utf8');
+
+  it('Dockerfile copies agent-card/ into the production stage', () => {
+    const production = read('Dockerfile').split(' AS production')[1];
+    expect(production).toMatch(/^COPY agent-card \.\/agent-card\r?$/m);
+    expect(read('.dockerignore')).not.toMatch(/agent-card|\*\.json/);
+  });
+
+  it('has no compression plugin', () => {
+    const { dependencies } = JSON.parse(read('package.json')) as {
+      dependencies: Record<string, string>;
+    };
+    expect(
+      Object.keys(dependencies).filter((name) => /compress/i.test(name)),
+    ).toEqual([]);
+    expect(read('src/main.ts')).not.toMatch(/compress/i);
+  });
+
+  it('the staging proxy block does not encode', () => {
+    expect(read('staging/Caddyfile')).not.toMatch(/^\s*encode\b/m);
+  });
+});
