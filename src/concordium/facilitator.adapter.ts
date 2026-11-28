@@ -4,11 +4,13 @@ import type {
   Network,
   PaymentPayload,
   PaymentRequirements,
+  SchemeNetworkServer,
   SettleResponse,
   SupportedResponse,
   VerifyResponse,
 } from '@x402/core/types';
 import { AppConfigService } from '../config';
+import { withConcordiumGuards } from './facilitator-guards';
 
 const FINALIZATION_TIMEOUT_MS = 60_000;
 /** The package caps expiry at min(this, maxTimeoutSeconds) (ledger C20). */
@@ -34,8 +36,8 @@ const MAX_EXPIRY_OFFSET_SECONDS = 600;
  *  - `x402Facilitator.getSupported()` is synchronous, so it is wrapped in a
  *    Promise to satisfy `FacilitatorClient.getSupported()`.
  *
- * Status: typed skeleton. NOT wired into the resource server in P1 and not
- * exercised live: that is P2 (it needs funded accounts and the guard changes).
+ * Wired into the resource server by `x402-resource-server.factory.ts` (P2).
+ * `withConcordiumGuards` adds the two rules the package does not enforce.
  *
  * JEST: ALWAYS mock this module (`jest.mock` with a factory). The lazy
  * `import()` fails under Jest without `--experimental-vm-modules`
@@ -96,7 +98,7 @@ export class FacilitatorAdapter {
     const facilitator = new x402Facilitator().register(network, scheme);
     this.logger.log(`Concordium facilitator ready for ${network}`);
 
-    return {
+    const local: FacilitatorClient = {
       verify: (
         payload: PaymentPayload,
         requirements: PaymentRequirements,
@@ -108,5 +110,17 @@ export class FacilitatorAdapter {
       getSupported: (): Promise<SupportedResponse> =>
         Promise.resolve(facilitator.getSupported() as SupportedResponse),
     };
+    return withConcordiumGuards(local, cfg.sponsorAccount);
+  }
+
+  /**
+   * The resource-server side of the scheme: it prices the Concordium option and
+   * copies the facilitator's `feePayer` into the requirements (C14). It lives
+   * here so only this adapter imports `@x402/concordium`.
+   */
+  async createServerScheme(): Promise<SchemeNetworkServer> {
+    const { ExactConcordiumScheme } =
+      await import('@x402/concordium/exact/server');
+    return new ExactConcordiumScheme();
   }
 }

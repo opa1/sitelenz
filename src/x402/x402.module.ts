@@ -1,12 +1,9 @@
 import { Module } from '@nestjs/common';
-import { x402ResourceServer, HTTPFacilitatorClient } from '@x402/core/server';
-import { ExactAvmScheme } from '@x402/avm/exact/server';
-import { AppConfigService } from '../config';
-import {
-  ALGORAND_MAINNET_NETWORK,
-  ALGORAND_TESTNET_NETWORK,
-  X402_RESOURCE_SERVER,
-} from './x402.constants';
+import { AppConfigService, isConcordiumEnabled } from '../config';
+import { ConcordiumModule } from '../concordium/concordium.module';
+import { FacilitatorAdapter } from '../concordium/facilitator.adapter';
+import { X402_RESOURCE_SERVER } from './x402.constants';
+import { createResourceServer } from './x402-resource-server.factory';
 import { X402Guard } from './x402.guard';
 
 /**
@@ -38,23 +35,12 @@ import { X402Guard } from './x402.guard';
  *    since every cataloged entry observed live uses a full https:// URL.
  */
 @Module({
+  imports: isConcordiumEnabled() ? [ConcordiumModule] : [],
   providers: [
     {
       provide: X402_RESOURCE_SERVER,
-      useFactory: async (appConfigService: AppConfigService) => {
-        const facilitatorClient = new HTTPFacilitatorClient({
-          url: appConfigService.x402FacilitatorUrl,
-        });
-        const resourceServer = new x402ResourceServer(facilitatorClient);
-        const network =
-          appConfigService.network === 'mainnet'
-            ? ALGORAND_MAINNET_NETWORK
-            : ALGORAND_TESTNET_NETWORK;
-        resourceServer.register(network, new ExactAvmScheme());
-        await resourceServer.initialize();
-        return resourceServer;
-      },
-      inject: [AppConfigService],
+      useFactory: createResourceServer,
+      inject: [AppConfigService, { token: FacilitatorAdapter, optional: true }],
     },
     X402Guard,
   ],

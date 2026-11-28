@@ -1,18 +1,27 @@
 import { Module } from '@nestjs/common';
 import { ConcordiumClientAdapter } from './concordium-client.adapter';
+import { ConcordiumHealthService } from './concordium-health.service';
 import { FacilitatorAdapter } from './facilitator.adapter';
 import { RegistryService } from './registry.service';
 
 /**
- * Concordium integration (hackathon, testnet). AppModule imports this ONLY when
- * `CONCORDIUM_ENABLED=true` (see `isConcordiumEnabled` in src/config), so with
- * the flag off none of these providers exist and the app is unchanged.
- *
- * P1 provides typed skeletons only. Nothing is wired into the x402 guard or
- * module yet; that is P2.
+ * Concordium integration (hackathon, testnet). It is imported ONLY when
+ * `CONCORDIUM_ENABLED=true` (AppModule, X402Module and HealthModule check
+ * `isConcordiumEnabled`), so with the flag off none of these providers exist and
+ * the app is unchanged.
  */
 @Module({
-  providers: [ConcordiumClientAdapter, FacilitatorAdapter, RegistryService],
-  exports: [ConcordiumClientAdapter, FacilitatorAdapter, RegistryService],
+  providers: [
+    ConcordiumClientAdapter,
+    FacilitatorAdapter,
+    RegistryService,
+    ConcordiumHealthService,
+  ],
+  exports: [
+    ConcordiumClientAdapter,
+    FacilitatorAdapter,
+    RegistryService,
+    ConcordiumHealthService,
+  ],
 })
 export class ConcordiumModule {}

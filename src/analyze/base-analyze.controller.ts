@@ -9,6 +9,7 @@ import { InvalidUrlException } from '../common/exceptions/invalid-url.exception'
 import { AnalysisNotFailedException } from '../common/exceptions/analysis-not-failed.exception';
 import { generateAnalyzeJobId } from '../common/utils/id';
 import { getValidatedNormalizedUrl } from '../x402/validated-url';
+import { getPaymentRecord } from '../x402/payment-record';
 import {
   ANALYZE_AI_SUMMARY_JOB_NAME,
   ANALYZE_AI_SUMMARY_QUEUE,
@@ -133,6 +134,8 @@ export class BaseAnalyzeController {
         status: AnalyzeJobStatus.queued,
         progressStage: 'queued',
         webhookUrl: params.webhookUrl ?? null,
+        // Set by X402Guard only when Concordium is enabled.
+        ...getPaymentRecord(params.req),
       },
     });
 

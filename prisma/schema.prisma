@@ -70,6 +70,11 @@ model AnalyzeJob {
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
   completedAt         DateTime?
+  // Concordium P2 (additive, nullable): how the job was paid. Recorded only
+  // while CONCORDIUM_ENABLED=true; older rows stay null.
+  paymentNetwork      String?
+  payerAccount        String?
+  paymentTxHash       String?
 
   webhookDeliveries AnalyzeWebhookDelivery[]
 

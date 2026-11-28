@@ -4,11 +4,14 @@ import {
   Inject,
   Injectable,
   InternalServerErrorException,
+  Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { x402ResourceServer, ResourceConfig } from '@x402/core/server';
-import type { PaymentPayload } from '@x402/core/types';
+import type { Network, PaymentPayload } from '@x402/core/types';
+import { toAtomicAmount } from './atomic-amount';
+import { setPaymentRecord } from './payment-record';
 import {
   decodePaymentSignatureHeader,
   encodePaymentResponseHeader,
@@ -40,6 +43,8 @@ import { X402PaymentRequiredException } from './exceptions/x402-payment-required
  */
 @Injectable()
 export class X402Guard implements CanActivate {
+  private readonly logger = new Logger(X402Guard.name);
+
   constructor(
     @Inject(X402_RESOURCE_SERVER)
     private readonly resourceServer: x402ResourceServer,
@@ -89,8 +94,14 @@ export class X402Guard implements CanActivate {
       },
     };
 
-    const requirements =
-      await this.resourceServer.buildPaymentRequirements(resourceConfig);
+    // Algorand first, built from the same config either way. Concordium is
+    // only ever an extra option.
+    const requirements = this.appConfigService.concordiumEnabled
+      ? await this.resourceServer.buildPaymentRequirementsFromOptions(
+          [resourceConfig, this.concordiumOption(priceUsd)],
+          context,
+        )
+      : await this.resourceServer.buildPaymentRequirements(resourceConfig);
     const resourceInfo = {
       // Absolute, not just the path - every resource observed in the
       // facilitator's live discovery catalog is cataloged under a full
@@ -205,6 +216,22 @@ export class X402Guard implements CanActivate {
       );
     }
 
+    const isConcordiumPayment =
+      this.appConfigService.concordiumEnabled &&
+      matched.network === this.appConfigService.concordium.network;
+    // Only the POST routes create a job. Never settle a Concordium payment for
+    // a call that cannot be served.
+    if (isConcordiumPayment && request.method !== 'POST') {
+      throw new X402PaymentRequiredException(
+        await this.resourceServer.createPaymentRequiredResponse(
+          requirements,
+          resourceInfo,
+          'Payment must be sent with a POST request',
+          extensions,
+        ),
+      );
+    }
+
     const verifyResult = await this.resourceServer.verifyPayment(
       paymentPayload,
       matched,
@@ -220,11 +247,20 @@ export class X402Guard implements CanActivate {
       );
     }
 
+    this.callerPolicyHookBeforeSettle(verifyResult.payer);
+
     const settleResult = await this.resourceServer.settlePayment(
       paymentPayload,
       matched,
     );
     if (!settleResult.success) {
+      if (isConcordiumPayment && settleResult.transaction) {
+        // Submitted but not confirmed (for example a finalization timeout):
+        // the payer may still be charged. Logged so it can be reconciled.
+        this.logger.error(
+          `Concordium settlement failed after submission: tx=${settleResult.transaction} payer=${settleResult.payer ?? 'unknown'} reason=${settleResult.errorReason ?? 'unknown'}`,
+        );
+      }
       throw new X402PaymentRequiredException(
         await this.resourceServer.createPaymentRequiredResponse(
           requirements,
@@ -235,6 +271,15 @@ export class X402Guard implements CanActivate {
       );
     }
 
+    if (this.appConfigService.concordiumEnabled) {
+      // Persisted with the job, for both networks (P2).
+      setPaymentRecord(request, {
+        paymentNetwork: matched.network,
+        payerAccount: settleResult.payer ?? verifyResult.payer ?? null,
+        paymentTxHash: settleResult.transaction || null,
+      });
+    }
+
     // Echo the settlement receipt back on the successful response so payers
     // (and the Doctor's CORS check, which expects this header to exist and
     // be exposed) can read it without a second facilitator/chain lookup.
@@ -242,5 +287,27 @@ export class X402Guard implements CanActivate {
     reply.header('PAYMENT-RESPONSE', encodePaymentResponseHeader(settleResult));
 
     return true;
+  }
+
+  /**
+   * NO-OP. The place for a caller policy (identity tiers, per-payer limits)
+   * between verify and settle: anything that refuses a caller must do it here,
+   * before money moves. F5/P6 is cut, so only the payer is recorded.
+   */
+  private callerPolicyHookBeforeSettle(_payer: string | undefined): void {}
+
+  /** The Concordium payment option for an endpoint priced at `priceUsd`. */
+  private concordiumOption(priceUsd: number) {
+    const concordium = this.appConfigService.concordium;
+    return {
+      scheme: 'exact',
+      payTo: concordium.sitelenzAccount,
+      network: concordium.network as Network,
+      price: {
+        amount: toAtomicAmount(priceUsd, concordium.priceUnitsPerUsd),
+        asset: concordium.asset,
+      },
+      maxTimeoutSeconds: concordium.maxTimeoutSeconds,
+    };
   }
 }
