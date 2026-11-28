@@ -1,4 +1,4 @@
-import type { ExecutionContext } from '@nestjs/common';
+import { NotFoundException, type ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 import type { FacilitatorClient, x402ResourceServer } from '@x402/core/server';
 import { encodePaymentSignatureHeader } from '@x402/core/http';
@@ -8,6 +8,7 @@ import type {
   SchemeNetworkServer,
 } from '@x402/core/types';
 import type { AppConfigService } from '../config';
+import { InvalidUrlException } from '../common/exceptions/invalid-url.exception';
 import type { UrlValidatorService } from '../common/utils/url-validator.service';
 import type { FacilitatorAdapter } from '../concordium/facilitator.adapter';
 import type { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
@@ -190,8 +191,13 @@ async function build(enabled: boolean) {
     enabled ? concordium.adapter : undefined,
   );
   const urlValidator = {
-    validate: jest.fn(() =>
-      Promise.resolve({ valid: true, normalizedUrl: 'https://example.com/' }),
+    // Anything that is not https://... counts as a bad URL here.
+    validate: jest.fn((url: string) =>
+      Promise.resolve(
+        url.startsWith('https://')
+          ? { valid: true, normalizedUrl: 'https://example.com/' }
+          : { valid: false, reason: 'Malformed URL' },
+      ),
     ),
   } as unknown as UrlValidatorService;
   const guard = new X402Guard(
@@ -204,13 +210,18 @@ async function build(enabled: boolean) {
   return { guard, concordium: concordium.client, store };
 }
 
-function call(guard: X402Guard, paymentHeader?: string, method = 'POST') {
+function call(
+  guard: X402Guard,
+  paymentHeader?: string,
+  method = 'POST',
+  body: unknown = { url: 'https://example.com' },
+) {
   const request = {
     method,
     protocol: 'https',
     host: 'api.example.test',
     url: '/v1/analyze/technology',
-    body: { url: 'https://example.com' },
+    body,
     headers: paymentHeader ? { 'payment-signature': paymentHeader } : {},
   };
   const reply = { header: jest.fn() };
@@ -389,15 +400,103 @@ describe('X402Guard with Concordium', () => {
       });
       expect(getPaymentRecord(request)).toBeUndefined();
     });
+  });
 
-    it('never settles a Concordium payment sent with GET', async () => {
-      const { guard, concordium } = await build(true);
-      const { accepts } = await challenge(guard);
+  describe.each([
+    ['Algorand, flag off', false, 0],
+    ['Algorand, flag on', true, 0],
+    ['Concordium', true, 1],
+  ])('never charge then refuse (%s)', (_label, enabled, option) => {
+    const arrange = async () => {
+      const built = await build(enabled);
+      const { accepts } = await challenge(built.guard);
+      algorandCalls.length = 0;
+      const header = paymentFor(accepts[option]);
+      const verified = () =>
+        option === 1
+          ? built.concordium.verify.mock.calls.length
+          : algorandCalls.filter((c) => c === '/verify').length;
+      const expectNotSettled = () => {
+        expect(algorandCalls).not.toContain('/settle');
+        expect(built.concordium.settle).not.toHaveBeenCalled();
+        expect(built.store.record).not.toHaveBeenCalled();
+      };
+      return { ...built, header, verified, expectNotSettled };
+    };
 
-      const { result } = call(guard, paymentFor(accepts[1]), 'GET');
+    it.each([
+      ['a non-https URL', 'http://hooks.example.com/x'],
+      ['not a URL', 'nonsense'],
+      ['not a string', 42],
+    ])(
+      'rejects a webhookUrl that is %s without settling',
+      async (_case, webhookUrl) => {
+        const { guard, header, verified, expectNotSettled } = await arrange();
+        const { result, request } = call(guard, header, 'POST', {
+          url: 'https://example.com',
+          webhookUrl,
+        });
+
+        await expect(result).rejects.toMatchObject({
+          status: 400,
+          response: {
+            message: 'Validation failed',
+            details: [expect.objectContaining({ field: 'webhookUrl' })],
+          },
+        });
+        expect(verified()).toBe(1);
+        expectNotSettled();
+        expect(getPaymentRecord(request)).toBeUndefined();
+      },
+    );
+
+    it.each([
+      ['a bad URL', { url: 'ftp://example.com' }],
+      ['a missing URL', {}],
+      ['no body', undefined],
+    ])('rejects %s without settling', async (_case, body) => {
+      const { guard, header, expectNotSettled } = await arrange();
+      const { result } = call(guard, header, 'POST', body ?? null);
+      await expect(result).rejects.toBeInstanceOf(InvalidUrlException);
+      expectNotSettled();
+    });
+
+    it.each(['GET', 'HEAD'])(
+      'answers a paid %s with 404 and does not settle',
+      async (method) => {
+        const { guard, header, verified, expectNotSettled } = await arrange();
+        const { result } = call(guard, header, method);
+        await expect(result).rejects.toBeInstanceOf(NotFoundException);
+        expect(verified()).toBe(1);
+        expectNotSettled();
+      },
+    );
+
+    it('answers an unpaid invalid request with 402, before validation', async () => {
+      const { guard } = await arrange();
+      for (const method of ['POST', 'GET']) {
+        const { result } = call(guard, undefined, method, { webhookUrl: 'x' });
+        await expect(result).rejects.toBeInstanceOf(
+          X402PaymentRequiredException,
+        );
+      }
+      expect(algorandCalls).toEqual([]);
+    });
+
+    it('answers a bad payment with 402 even when the body is invalid too', async () => {
+      const { guard, expectNotSettled } = await arrange();
+      const { result } = call(guard, 'not-a-payment', 'POST', {});
       await expect(result).rejects.toBeInstanceOf(X402PaymentRequiredException);
-      expect(concordium.verify).not.toHaveBeenCalled();
-      expect(concordium.settle).not.toHaveBeenCalled();
+      expectNotSettled();
+    });
+
+    it('still settles a valid request', async () => {
+      const { guard, header } = await arrange();
+      const { result } = call(guard, header, 'POST', {
+        url: 'https://example.com',
+        webhookUrl: 'https://hooks.example.com/x',
+      });
+      await expect(result).resolves.toBe(true);
     });
   });
 

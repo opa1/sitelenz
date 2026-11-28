@@ -1,6 +1,5 @@
 import { join } from 'node:path';
-import type { ValidationError } from '@nestjs/common';
-import { BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
   FastifyAdapter,
@@ -11,6 +10,7 @@ import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { createValidationPipe } from './common/pipes/validation-pipe';
 
 const processLogger = new Logger('Process');
 
@@ -42,20 +42,7 @@ async function bootstrap() {
 
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      exceptionFactory: (errors: ValidationError[]) =>
-        new BadRequestException({
-          message: 'Validation failed',
-          details: errors.map((error) => ({
-            field: error.property,
-            constraints: error.constraints,
-          })),
-        }),
-    }),
-  );
+  app.useGlobalPipes(createValidationPipe());
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('SiteLenz')

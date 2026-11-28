@@ -5,6 +5,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -19,6 +20,8 @@ import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import { runWithSubmissionListener } from '../concordium/submission-context';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
 import { toAtomicAmount } from './atomic-amount';
+import { createValidationPipe } from '../common/pipes/validation-pipe';
+import { CreateAnalyzeJobDto } from '../analyze/dto/create-analyze-job.dto';
 import { setPaymentRecord } from './payment-record';
 import {
   decodePaymentSignatureHeader,
@@ -46,15 +49,22 @@ import { X402PaymentRequiredException } from './exceptions/x402-payment-required
 /**
  * Guards every /v1/analyze/* endpoint. Each route declares its endpoint name
  * via @SetAnalyzePrice, which this guard reads to resolve the per-endpoint
- * price. A request with no payment header - including bodyless crawler / x402
- * Doctor probes - receives the 402 challenge first, before any application-
- * level validation. A request that carries a payment then has its URL validated
- * (protocol + DNS + SSRF) before settlement, so an invalid or unsafe URL is
- * rejected with 400 and never charged.
+ * price. The order is fixed:
+ *
+ * 1. No payment header (including bodyless crawler / x402 Doctor probes): the
+ *    402 challenge, before any application-level validation.
+ * 2. Verify the payment.
+ * 3. Validate the route (only POST creates a job; the GET probes answer 404)
+ *    and the body (URL protocol + DNS + SSRF, then the same DTO rules the
+ *    route applies).
+ * 4. Settle, then the handler creates the job.
+ *
+ * A request that would be refused is therefore never charged.
  */
 @Injectable()
 export class X402Guard implements CanActivate {
   private readonly logger = new Logger(X402Guard.name);
+  private readonly bodyValidation = createValidationPipe();
 
   constructor(
     @Inject(X402_RESOURCE_SERVER)
@@ -182,24 +192,6 @@ export class X402Guard implements CanActivate {
       );
     }
 
-    // Any request without a payment header - including bodyless probes from
-    // the x402 Doctor / Bazaar crawler - has already received the 402 challenge
-    // above, before any application-level validation runs. Only a request that
-    // actually carries a payment reaches here, and its URL is validated now
-    // (protocol allowlist + DNS + SSRF/private-IP rejection) BEFORE
-    // verify/settle below - so a malformed or unsafe URL is rejected with 400
-    // and the caller is never charged. Fastify has already parsed the body by
-    // the time a guard runs, so request.body is available.
-    if (request.method === 'POST') {
-      const body = request.body as { url?: unknown } | null | undefined;
-      const url = typeof body?.url === 'string' ? body.url : '';
-      const validation = await this.urlValidator.validate(url);
-      if (!validation.valid) {
-        throw new InvalidUrlException(validation.reason);
-      }
-      setValidatedNormalizedUrl(request, validation.normalizedUrl);
-    }
-
     let paymentPayload: PaymentPayload;
     try {
       paymentPayload = decodePaymentSignatureHeader(paymentHeader);
@@ -232,19 +224,6 @@ export class X402Guard implements CanActivate {
     const isConcordiumPayment =
       this.appConfigService.concordiumEnabled &&
       matched.network === this.appConfigService.concordium.network;
-    // Only the POST routes create a job. Never settle a Concordium payment for
-    // a call that cannot be served.
-    if (isConcordiumPayment && request.method !== 'POST') {
-      throw new X402PaymentRequiredException(
-        await this.resourceServer.createPaymentRequiredResponse(
-          requirements,
-          resourceInfo,
-          'Payment must be sent with a POST request',
-          extensions,
-        ),
-      );
-    }
-
     const verifyResult = await this.resourceServer.verifyPayment(
       paymentPayload,
       matched,
@@ -259,6 +238,10 @@ export class X402Guard implements CanActivate {
         ),
       );
     }
+
+    // Everything that could still refuse this request happens here, after the
+    // payment is known to be good and before any money moves.
+    await this.assertRequestCanBeServed(request);
 
     this.callerPolicyHookBeforeSettle(verifyResult.payer);
 
@@ -321,6 +304,30 @@ export class X402Guard implements CanActivate {
     reply.header('PAYMENT-RESPONSE', encodePaymentResponseHeader(settleResult));
 
     return true;
+  }
+
+  /**
+   * Throws what the route itself would answer: 404 for anything but POST (the
+   * GET probe routes only exist to show the 402), 400 for a bad URL or body.
+   * Fastify has already parsed the body by the time a guard runs.
+   */
+  private async assertRequestCanBeServed(
+    request: FastifyRequest,
+  ): Promise<void> {
+    if (request.method !== 'POST') {
+      throw new NotFoundException();
+    }
+    const body = request.body as { url?: unknown } | null | undefined;
+    const url = typeof body?.url === 'string' ? body.url : '';
+    const validation = await this.urlValidator.validate(url);
+    if (!validation.valid) {
+      throw new InvalidUrlException(validation.reason);
+    }
+    await this.bodyValidation.transform(request.body, {
+      type: 'body',
+      metatype: CreateAnalyzeJobDto,
+    });
+    setValidatedNormalizedUrl(request, validation.normalizedUrl);
   }
 
   /**
