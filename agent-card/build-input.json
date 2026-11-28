@@ -1,0 +1,110 @@
+{
+  "name": "SiteLenz",
+  "description": "SiteLenz is a pay-per-request Website Intelligence API. Give it a URL and get structured analysis of its technology, SEO, security, business signals, UX and accessibility, performance and screenshots, with an AI summary. Built for applications and AI agents: each request is paid through x402, in test CCD on Concordium testnet or test USDC on Algorand testnet. This is the testnet deployment.",
+  "agent_uri": "https://staging.sitelenz.online/.well-known/agent-card.json",
+  "owner_account": "3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht",
+  "version": "2.0.0",
+  "skills": [
+    {
+      "id": "technology",
+      "name": "Technology detection",
+      "description": "Detects frontend frameworks, CMS, CDN, analytics, payment providers, CSS libraries, and fonts from HTTP headers, DOM markers, and script analysis. Paid: POST /v1/analyze/technology.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "seo",
+      "name": "SEO analysis",
+      "description": "Inspects title, meta description, canonical, robots directives, Open Graph, Twitter cards, heading structure, image alt coverage, and structured data. Paid: POST /v1/analyze/seo.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "security",
+      "name": "Security audit",
+      "description": "Audits HTTP security headers (HSTS, CSP, X-Frame-Options, Referrer-Policy), HTTPS status, mixed content, and TLS certificate validity. Paid: POST /v1/analyze/security.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "business",
+      "name": "Business signals",
+      "description": "Extracts business name, description, contact info, social links, pricing signals, CTA text, and business model indicators. Paid: POST /v1/analyze/business.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "performance",
+      "name": "Performance audit",
+      "description": "Runs a full Lighthouse audit and Playwright session to collect Core Web Vitals (LCP, CLS, FCP, TBT, TTFB), page weight, resource inventory, and third-party domain analysis. Paid: POST /v1/analyze/performance.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "ux-accessibility",
+      "name": "UX and accessibility",
+      "description": "Evaluates mobile viewport configuration, navigation structure, form detection, CTA presence, reading metrics, and Lighthouse accessibility audit scores. Paid: POST /v1/analyze/ux-accessibility.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "screenshots",
+      "name": "Screenshots",
+      "description": "Captures full desktop (1280x720) and mobile (390x844) viewport screenshots via headless Chromium and returns Cloudinary-hosted image URLs. Paid: POST /v1/analyze/screenshots.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "ai-summary",
+      "name": "AI summary",
+      "description": "Crawls the URL, runs all six analyzers, and returns an AI-generated summary with strengths, weaknesses, notable findings, and recommendations. Paid: POST /v1/analyze/ai-summary.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "standard",
+      "name": "Standard analysis",
+      "description": "Runs a full website analysis covering technology stack, SEO, security headers, performance metrics, business signals, and UX - with a desktop screenshot and AI interpretation. Paid: POST /v1/analyze/standard.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "full",
+      "name": "Full analysis",
+      "description": "Comprehensive deep website analysis with all six analyzers in deep mode, desktop and mobile screenshots, expanded AI interpretation, and additional signals including TLS inspection, JS dependency tree, sitemap, and third-party request analysis. Paid: POST /v1/analyze/full.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    }
+  ],
+  "provider": {
+    "organization": "SiteLenz",
+    "url": "https://sitelenz.online"
+  },
+  "documentation_url": "https://staging.sitelenz.online/docs",
+  "services": {
+    "httpApi": "https://staging.sitelenz.online",
+    "catalog": "https://staging.sitelenz.online/v1/analyze",
+    "openapi": "https://staging.sitelenz.online/docs-json",
+    "x402": "https://staging.sitelenz.online/.well-known/x402"
+  }
+}

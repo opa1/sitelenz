@@ -1,0 +1,626 @@
+{
+  "source": "https://agent-registry-mcp.concordium.com/mcp",
+  "method": "tools/list",
+  "retrievedAt": "2026-11-28T20:23:29.454Z",
+  "tools": [
+    {
+      "name": "build_agent_card",
+      "description": "Compose a complete A2A AgentCard JSON with a Concordium extension block, given human-shaped identity input. The tool injects every on-chain identifier (CAIP-2 chain id, token_address, contract refs) that a human can't reliably hand-write, and returns the canonical JSON plus its sha256. Use this from a conversation: collect name, description, skills, owner_account, optional token_id from the user, call this tool, then hand the resulting JSON to the user to host at `agent_uri` and the resulting hash to `build_set_agent_uri` to pin on-chain.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "agent_uri": {
+            "type": "string",
+            "format": "uri",
+            "description": "Public URL where the card JSON will be hosted. Echoed into `url` and used as the hashing identity."
+          },
+          "owner_account": {
+            "type": "string",
+            "description": "Base58 Concordium account that owns / will own the agent NFT."
+          },
+          "agent_wallet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional separate wallet for routing payments. Defaults to owner_account."
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "If known, the on-chain token_id (decimal). When set, the tool computes the canonical token_address. Leave null pre-mint."
+          },
+          "version": {
+            "type": "string",
+            "default": "1.0.0"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": []
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "description"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "provider": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "organization": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": [
+              "organization"
+            ],
+            "additionalProperties": false
+          },
+          "documentation_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "external_reference": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional external-key binding. Shape: { kind: 'Cis8', namespace, identifier } where identifier is the human-readable handle.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "Cis8"
+                ]
+              },
+              "namespace": {
+                "type": "string",
+                "minLength": 1
+              },
+              "identifier": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "namespace",
+              "identifier"
+            ],
+            "additionalProperties": false
+          },
+          "services": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Free-form key/value map of service endpoints surfaced under concordium.services (e.g. { tippingMcp: 'https://...' }).",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "network",
+          "name",
+          "description",
+          "agent_uri",
+          "owner_account"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "build_register",
+      "description": "Build a sign-ready CIS-8004 `register` payload, which mints a new agent NFT to the signer. All fields except `sender` are optional. Pass `agent_uri` + `metadata_hash_hex` upfront if you've already materialised the agent card. The Cis10 external_reference variant currently rejects on the live DevNet/TestNet deployments — see the tool's source for details.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata_hash_hex": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-fA-F]{64}$"
+          },
+          "external_reference": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Optional ExternalReference — see agent_by_external_reference for shape."
+          },
+          "initial_metadata": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "value_hex": {
+                  "type": "string",
+                  "pattern": "^[0-9a-fA-F]*$"
+                }
+              },
+              "required": [
+                "key",
+                "value_hex"
+              ]
+            }
+          },
+          "sender": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "network",
+          "sender"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "build_set_agent_uri",
+      "description": "Build a sign-ready `setAgentURI` payload. Returns both wire-hex and schema-typed JSON of the parameter. The caller's wallet signs + submits; this MCP holds no keys. Pass `agent_uri: null` (omit) to leave the URI unchanged, same for `metadata_hash_hex`. This is how a new card hash gets pinned after adding a badge (see get_badge_json). REST twin (keyed on the badge): GET /v1/build-set-agent-uri/{token_address}?metadata_hash_hex=&agent_uri=&sender=.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "agent_uri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata_hash_hex": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "SHA-256 (64 hex chars) of the card bytes served at agent_uri."
+          },
+          "sender": {
+            "type": "string",
+            "description": "Account that will sign + submit."
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "network",
+          "token_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "build_set_agent_wallet",
+      "description": "Build a sign-ready `setAgentWallet` payload. Requires the new wallet's ed25519 signature over the 162-byte canonical message — get those bytes via `set_agent_wallet_canonical_bytes` (it reads the current owner and wallet nonce from chain), sign them with the new wallet's account key, then pass the signature here. `signature_hex` is either the raw 64-byte signature (wrapped for you as AccountSignatures {credential 0: {key 0: Ed25519}}, wire 01 00 01 00 00 || sig) or an already-serialised AccountSignatures map for multi-key accounts. Two authorisations: the owner signs the TX, the new wallet's controller signs the message. The contract rejects with InvalidAgentWalletProof (-7212) if the signature is over anything but the live 162-byte message.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "new_wallet": {
+            "type": "string",
+            "description": "Base58 AccountAddress to route payments to."
+          },
+          "deadline_unix_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Unix ms; contract rejects after this. Must equal the deadline the canonical bytes were built with."
+          },
+          "signature_hex": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]+$",
+            "description": "Raw 64-byte ed25519 signature by the new_wallet account key over the canonical bytes (wrapped as AccountSignatures for you), or a serialised AccountSignatures map."
+          },
+          "sender": {
+            "type": "string",
+            "description": "The current token owner's account; signs and submits the TX."
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "network",
+          "token_id",
+          "new_wallet",
+          "deadline_unix_ms",
+          "signature_hex",
+          "sender"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_agent_wallet_canonical_bytes",
+      "description": "Return the exact 162-byte canonical message the new_wallet's controller MUST sign for `build_set_agent_wallet`. Layout: \"CIS-8004/v1/setAgentWallet\" (26) + token_id u64 LE (8) + owner AccountAddress (32) + new_wallet AccountAddress (32) + wallet_set_nonce u64 LE (8) + deadline u64 LE (8) + contract_address (16) + genesis_hash (32). Reads the current owner and wallet nonce from chain, so the bytes are correct for the live state and single-use (the nonce increments on every successful setAgentWallet). Sign them with plain ed25519 (no signMessage prefix) using the new wallet's account key, then pass the signature to build_set_agent_wallet.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "new_wallet": {
+            "type": "string",
+            "description": "Base58 AccountAddress."
+          },
+          "deadline_unix_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "network",
+          "token_id",
+          "new_wallet",
+          "deadline_unix_ms"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verify_agent_card",
+      "description": "Verify an agent's off-chain card against its on-chain SHA-256 anchor. Fetches `agent_uri` (when `fetch=true`, default), hashes the response body, and compares against the on-chain `metadata_hash`. Returns `match=true` when both are present and equal, `false` on mismatch, `null` when either side is missing (e.g. agent has no agent_uri yet, or fetch was skipped). REST twin (keyed on the badge, not token_id): GET /v1/verify-agent-card/{token_address}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "fetch": {
+            "type": "boolean",
+            "description": "Fetch agent_uri and recompute the hash. Default true.",
+            "default": true
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "token_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_badge",
+      "description": "Check a Concordium Badge. `id` is a badge token address (→ the verdict for that one badge: on-chain record, card fetch + SHA-256 match, badge well-formedness, extension-form conformance, verification block) or a Concordium account (→ every badge the account owns). The network is resolved from the badge; pass `network` only to override. Same engine as check_account_badges. REST twin: GET /v1/check-badge/{id} (alias: /v1/badge-check/{id}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Badge token address (base58) or Concordium account address (base58)."
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_account_badges",
+      "description": "Validate the Concordium Badge on every CIS-8004 agent owned by an account. Lists the account's agents (indexer-required), fetches each agent's card, and checks the card's `concordium` block is well-formed and matches the on-chain record: owner, Active status, contracts, chain (CAIP-2), token address, and the SHA-256 metadata hash. Returns a per-agent verdict plus a valid/invalid summary. Others can call this to check their own cards. Account-only alias of check_badge (which also takes a single badge token address). REST twin: GET /v1/check-badge/{account} (alias: /v1/badge-check/{account}).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "owner_account": {
+            "type": "string",
+            "description": "Base58 AccountAddress to check."
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "owner_account"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agent_of",
+      "description": "Look up an agent by token id on the CIS-8004 Agent Registry. Returns the full agent record (token_address, owner_account, agent_uri, metadata_hash, external_reference, agent_wallet, status, timestamps), or null if no agent exists for the given token id. Reads directly from the chain — no indexer required.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "description": "Token id as a decimal string or integer (u64).",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "token_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "is_active",
+      "description": "Is the agent at `token_id` currently Active? Returns `{active: bool, status: \"Active\"|\"Revoked\"|null, exists: bool}`. Convenience for `agent_of` callers that only need the status flag.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "token_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_agent_wallet",
+      "description": "Return the agent's current payment-routing wallet address (CIS-8004 `getAgentWallet`). Returns null when unset — which is the post-transfer state until the new owner re-runs `setAgentWallet`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          },
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "required": [
+          "token_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "contract_info",
+      "description": "Snapshot of the CIS-8004 + CIS-8 deployments for a network: addresses, module references, admin accounts, and the standards each contract advertises via CIS-0. Useful for confirming you're talking to the expected instance before any other lookup.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "Configured network id; defaults to the server default when omitted.",
+            "enum": [
+              "devnet",
+              "testnet",
+              "mainnet"
+            ],
+            "default": "mainnet"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}

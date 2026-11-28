@@ -1,0 +1,149 @@
+{
+  "name": "SiteLenz",
+  "description": "SiteLenz is a pay-per-request Website Intelligence API. Give it a URL and get structured analysis of its technology, SEO, security, business signals, UX and accessibility, performance and screenshots, with an AI summary. Built for applications and AI agents: each request is paid through x402, in test CCD on Concordium testnet or test USDC on Algorand testnet. This is the testnet deployment.",
+  "url": "https://staging.sitelenz.online/.well-known/agent-card.json",
+  "version": "2.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [
+    {
+      "id": "technology",
+      "name": "Technology detection",
+      "description": "Detects frontend frameworks, CMS, CDN, analytics, payment providers, CSS libraries, and fonts from HTTP headers, DOM markers, and script analysis. Paid: POST /v1/analyze/technology.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "seo",
+      "name": "SEO analysis",
+      "description": "Inspects title, meta description, canonical, robots directives, Open Graph, Twitter cards, heading structure, image alt coverage, and structured data. Paid: POST /v1/analyze/seo.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "security",
+      "name": "Security audit",
+      "description": "Audits HTTP security headers (HSTS, CSP, X-Frame-Options, Referrer-Policy), HTTPS status, mixed content, and TLS certificate validity. Paid: POST /v1/analyze/security.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "business",
+      "name": "Business signals",
+      "description": "Extracts business name, description, contact info, social links, pricing signals, CTA text, and business model indicators. Paid: POST /v1/analyze/business.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "performance",
+      "name": "Performance audit",
+      "description": "Runs a full Lighthouse audit and Playwright session to collect Core Web Vitals (LCP, CLS, FCP, TBT, TTFB), page weight, resource inventory, and third-party domain analysis. Paid: POST /v1/analyze/performance.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "ux-accessibility",
+      "name": "UX and accessibility",
+      "description": "Evaluates mobile viewport configuration, navigation structure, form detection, CTA presence, reading metrics, and Lighthouse accessibility audit scores. Paid: POST /v1/analyze/ux-accessibility.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "screenshots",
+      "name": "Screenshots",
+      "description": "Captures full desktop (1280x720) and mobile (390x844) viewport screenshots via headless Chromium and returns Cloudinary-hosted image URLs. Paid: POST /v1/analyze/screenshots.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "ai-summary",
+      "name": "AI summary",
+      "description": "Crawls the URL, runs all six analyzers, and returns an AI-generated summary with strengths, weaknesses, notable findings, and recommendations. Paid: POST /v1/analyze/ai-summary.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "standard",
+      "name": "Standard analysis",
+      "description": "Runs a full website analysis covering technology stack, SEO, security headers, performance metrics, business signals, and UX - with a desktop screenshot and AI interpretation. Paid: POST /v1/analyze/standard.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    },
+    {
+      "id": "full",
+      "name": "Full analysis",
+      "description": "Comprehensive deep website analysis with all six analyzers in deep mode, desktop and mobile screenshots, expanded AI interpretation, and additional signals including TLS inspection, JS dependency tree, sitemap, and third-party request analysis. Paid: POST /v1/analyze/full.",
+      "tags": [
+        "website-analysis",
+        "x402"
+      ]
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": null,
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "services": {
+            "httpApi": "https://staging.sitelenz.online",
+            "catalog": "https://staging.sitelenz.online/v1/analyze",
+            "openapi": "https://staging.sitelenz.online/docs-json",
+            "x402": "https://staging.sitelenz.online/.well-known/x402"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "SiteLenz",
+    "url": "https://sitelenz.online"
+  },
+  "documentationUrl": "https://staging.sitelenz.online/docs"
+}
