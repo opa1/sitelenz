@@ -10,12 +10,22 @@
 | C83 | RegisterData through the client adapter: submit 304 ms, finalized 5.7 s after submit (one sample). Account A pays; its balance fell by exactly the fee. | VERIFIED | S21 |
 | C84 | Under Jest, the lazy `import()` in both Concordium adapters fails with `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG`. Both adapters must be mocked. | VERIFIED | S21 |
 
+## P2 findings
+
+| ID | Claim | Status | Source |
+|---|---|---|---|
+| C86 | **`Transaction.getAccountTransactionHash` (web SDK 12.0.3) does not give the on-chain hash of a V1 (sponsored) transaction:** the V1 implementation hashes the serialized transaction without the block item kind byte, although its documentation says the byte is included. The correct hash is SHA-256 of `Transaction.serializeBlockItem(finalized)`. | VERIFIED: SDK source; the wrong value reproduced the recorded `43ca1486...`, the corrected one the chain's `11b57936...`; then confirmed on a live payment (`a2d28811...`) | S15, S22 |
+| C87 | Fix for C86: `facilitator.adapter.ts` hashes the block item (commit `48d2f8d`). The recording signer also records the node's returned hash if it ever differs. Do not replace this with the SDK function without checking against a real transaction. | VERIFIED | S22 |
+| C88 | Sponsored transfer timings. Three payments: whole paid request 8.9 s, 7.3 s and 9.4 s as seen by the client (includes the unpaid 402, signing and both round trips), job created 3.4 to 3.5 s after the block's slot time. Server-side paid request (verify, settle with finalization, job creation): 7.6 s (one sample). RegisterData finalized 5.7 s after submit (C83). All well inside the 60 s settlement timeout. | VERIFIED (small sample) | S22 |
+| C89 | A forced finalization timeout answers 202 with a status link; the reconciler then creates exactly one job under the on-chain hash (about 25 s later, on its 30 s schedule), and a restart creates no second one. | VERIFIED live | S22 |
+
 ## Go-live items
 
 | ID | Item | Status | Source |
 |---|---|---|---|
 | C85 | Review before mainnet: `uuid@8.3.2`, pulled in by `@concordium/web-sdk@12.0.3`, has the moderate advisory GHSA-w5hq-g745-h8pq (missing buffer bounds check in v3/v5/v6 when `buf` is passed). It is the only new advisory the Concordium packages add; npm reported no fix on 26 Nov 2026. No import of `uuid` was found in the SDK `lib` files (source maps and minified bundles not searched). | OPEN | S21, https://github.com/advisories/GHSA-w5hq-g745-h8pq || C79 | TypeScript resolves the package subpath exports. `tsconfig.json` has `module` and `moduleResolution` set to `nodenext` (TypeScript 5.9.3); imports of all three `@x402/concordium` subpaths, the web SDK and `canonicalize` type-check, compile and load in plain Node. | VERIFIED | S21 || C78 | The GET 402 probe exists on all 10 analyze controllers: each returned 402 locally, as did the bodyless POST (`docs/baseline/`). | VERIFIED | S21 || C76 | Dockerfile uses `node:24-bookworm-slim` in all stages, with no patch pin (24.22.3 on 28 Nov 2026). Local dev Node is 22.23.2. | VERIFIED | S16, S21 || C59 | RegisterData stores an arbitrary byte array, max 256 bytes (SDK throws above that). A 39-byte payload was accepted and finalized on testnet. | VERIFIED | S15, S21 || C29b | Testnet fees. Measured: one RegisterData with a 39-byte payload cost 4.054487 CCD (502 energy), tx `fe62cb5979bd380503daece37a7526e35535b04ac297a846557137153a4fe8ad`. A longer anchor payload (C60) will use more energy. Sponsored transfer: third parties report about 4.7 to 4.9 CCD; not yet measured by us. | VERIFIED (RegisterData); VERIFIED-3P (sponsored transfer) | S21, S17. Measure the transfer in P2, the anchor in P4. || C28 | Faucet amount: 20,000 CCD per account. Four new accounts each held exactly 20,000 CCD on chain after one faucet request. (The 2,000 CCD docs page did not match.) | VERIFIED (28 Nov 2026) | S21, S13 |
 | S21 | Our own P1 checks in this repo and on Concordium testnet, 23 to 28 Nov 2026: `scripts/concordium-smoke.cjs`, `scripts/registerdata-probe.cjs`, `tsc`, Jest, `npm audit --omit=dev` |# 04 - Verification Ledger
+| S22 | Our own P2 live payments on Concordium testnet, 28 Nov 2026: `scripts/concordium-pay-demo.mjs`, server logs, chain reads by transaction hash |
 
 Every factual claim the pack relies on is listed here with its status and source. Other files reference claims by ID (for example `[C12]`).
 
@@ -90,7 +100,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C28 | Faucet amount. | CONFLICT | S13 says 20,000 CCD on one page and 2,000 CCD on another. Workaround: assume 2,000 per account; create extra accounts and transfer if needed. |
 | C29 | Facilitators support networks, not tokens. Concordium supports CCD or any PLT via sponsored V1 transfer. | VERIFIED | https://docs.x402.org/core-concepts/network-and-token-support |
 | C29a | No official public Concordium testnet facilitator exists; builders self-host. | VERIFIED-3P | S17 (age-gated repo); MainsMarker runs an independent one. Ask (Q2). |
-| C29b | Observed testnet cost: about 4.7 to 4.9 CCD per sponsored transfer (paid by sponsor), about 3.6 to 3.8 CCD per RegisterData. | VERIFIED-3P | S17 (Verified Deal Room). Measure our own in P2/P4. |
+| C29b | Testnet fees, measured by us. **RegisterData** (39-byte payload): 4.054487 CCD, 502 energy, tx `fe62cb5979bd380503daece37a7526e35535b04ac297a846557137153a4fe8ad`. A longer anchor payload (C60) will use more energy. **Sponsored CCD transfer** (paid by the sponsor): 5.491894 CCD, 635 energy, four payments on 28 Nov 12:20 to 12:35 UTC, e.g. `11b57936b4310862070eb525572bad6458d9c22a0e491cf079f92f673030819f`; 5.486519 CCD at 13:02 UTC for the same energy (`a2d2881104f9801feb33d6d02887af76b0da0eec6165b4860d360371538c9115`), so the CCD fee moves with the chain's exchange rate. Third parties had reported 4.7 to 4.9 CCD. | VERIFIED (28 Nov 2026) | S21, S22. Measure the anchor in P4. |
 | C29c | Some buyers only accept the package's default assets, so a CCD-priced option needs the buyer to allow CCD explicitly. | VERIFIED-3P | S17 (x402-examples #432). Our MCP client sets this itself. |
 
 ## Packages and runtime
