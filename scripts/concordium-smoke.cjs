@@ -9,7 +9,11 @@
  *
  * Usage:
  *   node scripts/concordium-smoke.cjs
- *   node --env-file=.env scripts/concordium-smoke.cjs
+ *   node --env-file=.env scripts/concordium-smoke.cjs [C_ADDRESS] [D_ADDRESS]
+ *
+ * For every account (A and B from env, C and D from the optional arguments) it
+ * prints the credential count, the signature thresholds and the CCD balance. It
+ * stops, without echoing the value, if a configured key is not 64 hex chars.
  *
  * Optional env (defaults are the public testnet node):
  *   CONCORDIUM_GRPC_HOST           default grpc.testnet.concordium.com
@@ -32,8 +36,35 @@ const check = (label, ok, detail) => {
   if (!ok) failures.push(label);
 };
 
+/** Credential count and the thresholds a signature must satisfy. */
+function printCredentials(info) {
+  const credentials = Object.entries(info.accountCredentials);
+  console.log(`      credentials          ${credentials.length}`);
+  console.log(`      account threshold    ${info.accountThreshold}`);
+  for (const [index, versioned] of credentials) {
+    const { type, contents } = versioned.value;
+    const { keys, threshold } = contents.credentialPublicKeys;
+    console.log(
+      `      credential ${index}         ${type}, ${Object.keys(keys).length} key(s), signature threshold ${threshold}`,
+    );
+  }
+}
+
 async function main() {
   console.log(`node ${process.version}`);
+
+  // Fail before doing anything else if a key is malformed. Never echo it.
+  const badKeys = ['CONCORDIUM_SITELENZ_KEY', 'CONCORDIUM_SPONSOR_KEY'].filter(
+    (name) => process.env[name] && !/^[0-9a-fA-F]{64}$/.test(process.env[name]),
+  );
+  if (badKeys.length > 0) {
+    check(
+      'key format',
+      false,
+      `not 64 hex characters: ${badKeys.join(', ')} (value not shown)`,
+    );
+    return;
+  }
 
   // 1. Packages load under require() in plain Node.
   const x402 = require('@x402/concordium');
@@ -109,7 +140,7 @@ async function main() {
     );
   }
 
-  // 3. Balances of A and B, when configured. Addresses only, never keys.
+  // 3. Each account, when given. Addresses only, never keys.
   const accounts = [
     [
       'A (SiteLenz)',
@@ -121,6 +152,8 @@ async function main() {
       process.env.CONCORDIUM_SPONSOR_ACCOUNT,
       process.env.CONCORDIUM_SPONSOR_KEY,
     ],
+    ['C (demo buyer)', process.argv[2]],
+    ['D (spare)', process.argv[3]],
   ];
   if (accounts[0][1] && accounts[1][1] && accounts[0][1] === accounts[1][1]) {
     check(
@@ -141,6 +174,8 @@ async function main() {
       const micro = info.accountAmount.microCcdAmount;
       const ccd = sdk.CcdAmount.toCcd(info.accountAmount).toString();
       check(`balance of ${label}`, true, `${ccd} CCD (${micro} microCCD)`);
+      console.log(`      address              ${address}`);
+      printCredentials(info);
     } catch (err) {
       check(`balance of ${label}`, false, String(err.message));
       continue;
