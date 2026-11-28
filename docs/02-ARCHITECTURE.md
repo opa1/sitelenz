@@ -21,7 +21,7 @@ Staging is a separate deployment on the production VM. It never touches the prod
 
 | Item | Rule |
 |---|---|
-| Compose | Its own compose project, file and directory (e.g. `/opt/apps/sitelenz-testnet/`), with its own container name. Not a service in `deploy/compose.yml`, which the production workflow syncs to the server. `deploy/scripts/deploy.sh` is production only. |
+| Compose | Its own compose project, file and directory (`/opt/apps/sitelenz-staging/`, files in `staging/`), with its own container name. Not a service in `deploy/compose.yml`, which the production workflow syncs to the server. `deploy/scripts/deploy.sh` is production only. |
 | Database | Its own database and role in the shared Postgres, with no rights on the production database. Not a schema. Migrations run with the staging env only. |
 | Redis | Its own `REDIS_KEY_PREFIX`, different from production's. The queue connection is the app's only Redis connection and uses this prefix. |
 | Port and routing | Its own `127.0.0.1` port, confirmed free on the server first. DNS and a Caddy block for `staging.sitelenz.online`; reloading Caddy is the one step that touches shared infrastructure. |

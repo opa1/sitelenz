@@ -127,6 +127,8 @@ RUN npx playwright install chromium
 
 COPY --from=builder /app/dist ./dist
 COPY public ./public
+# Served byte for byte; its SHA-256 is registered on chain.
+COPY agent-card ./agent-card
 
 # BrowserService (src/common/browser/browser.service.ts) already launches
 # Chromium with --no-sandbox/--disable-setuid-sandbox - that's what makes it

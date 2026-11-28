@@ -222,14 +222,16 @@ describe('env validation: finalization timeout override (test only)', () => {
     expect(validate({ ...concordiumEnv(), [KEY]: value }).error).toBeDefined();
   });
 
-  it.each(['.env.example', '.env.production.example', 'deploy/.env.example'])(
-    'is absent from %s',
-    (file) => {
-      expect(
-        readFileSync(join(__dirname, '../..', file), 'utf8'),
-      ).not.toContain(KEY);
-    },
-  );
+  it.each([
+    '.env.example',
+    '.env.production.example',
+    'deploy/.env.example',
+    'staging/env.example',
+  ])('is absent from %s', (file) => {
+    expect(readFileSync(join(__dirname, '../..', file), 'utf8')).not.toContain(
+      KEY,
+    );
+  });
 });
 
 describe('env validation: deployment settings', () => {
@@ -257,5 +259,51 @@ describe('env validation: deployment settings', () => {
   ])('validates %s=%s', (key, given, valid) => {
     const { error } = validate({ ...baseEnv(), [key]: given });
     expect(error === undefined).toBe(valid);
+  });
+});
+
+describe('staging/env.example', () => {
+  /** The file as the server will have it: blanks filled, two lines appended. */
+  const filled = () => {
+    const env: Record<string, string> = {
+      DATABASE_URL: 'postgresql://u:p@postgres:5432/sitelenz_staging',
+      WEBHOOK_SECRET: 'w',
+    };
+    const text = readFileSync(
+      join(__dirname, '../../staging/env.example'),
+      'utf8',
+    );
+    for (const line of text.split(/\r?\n/)) {
+      const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
+      if (match) env[match[1]] = match[2];
+    }
+    // Set by every Node deployment; Nest allows keys the schema does not name.
+    delete env.NODE_ENV;
+    return {
+      ...env,
+      CLOUDINARY_CLOUD_NAME: 'c',
+      CLOUDINARY_API_KEY: 'k',
+      CLOUDINARY_API_SECRET: 's',
+      GROQ_API_KEY: 'g',
+      CONCORDIUM_SITELENZ_ACCOUNT: ACCOUNT_A,
+      CONCORDIUM_SITELENZ_KEY: KEY_A,
+      CONCORDIUM_SPONSOR_ACCOUNT: ACCOUNT_B,
+      CONCORDIUM_SPONSOR_KEY: KEY_B,
+    };
+  };
+
+  it('is a complete, valid configuration once filled in', () => {
+    const { error, value } = validate(filled());
+    expect(error).toBeUndefined();
+    expect(value.CONCORDIUM_ENABLED).toBe(true);
+  });
+
+  it('uses testnet, staging URLs and its own prefix and folder', () => {
+    expect(filled()).toMatchObject({
+      NETWORK: 'testnet',
+      PUBLIC_BASE_URL: 'https://staging.sitelenz.online',
+      REDIS_KEY_PREFIX: 'sitelenz-staging',
+      CLOUDINARY_FOLDER: 'sitelenz-staging',
+    });
   });
 });
