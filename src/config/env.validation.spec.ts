@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { envValidationSchema } from './env.validation';
 import {
   CONCORDIUM_MAINNET_NETWORK_ID,
@@ -159,4 +161,50 @@ describe('env validation: Concordium', () => {
     expect(error!.message).toContain('CONCORDIUM_SITELENZ_KEY');
     expect(error!.message).not.toContain('not-a-hex-key-1234');
   });
+});
+
+describe('env validation: finalization timeout override (test only)', () => {
+  const KEY = 'CONCORDIUM_FINALIZATION_TIMEOUT_MS';
+
+  it('is unset by default', () => {
+    const { error, value } = validate(concordiumEnv());
+    expect(error).toBeUndefined();
+    expect(value[KEY]).toBeUndefined();
+  });
+
+  it('is accepted on testnet', () => {
+    const { error, value } = validate({ ...concordiumEnv(), [KEY]: '1' });
+    expect(error).toBeUndefined();
+    expect(value[KEY]).toBe(1);
+  });
+
+  it.each([
+    ['the mainnet id', CONCORDIUM_MAINNET_NETWORK_ID],
+    ['another id', 'ccd:00000000000000000000000000000000'],
+  ])('is rejected with %s', (_label, network) => {
+    const { error } = validate({
+      ...concordiumEnv(),
+      CONCORDIUM_NETWORK: network,
+      [KEY]: '1',
+    });
+    expect(error?.message).toContain(`"${KEY}" is not allowed`);
+  });
+
+  it('is rejected without a network', () => {
+    const { error } = validate({ ...baseEnv(), [KEY]: '1' });
+    expect(error?.message).toContain(`"${KEY}" is not allowed`);
+  });
+
+  it.each(['0', '-1', '1.5', 'soon'])('rejects the value %s', (value) => {
+    expect(validate({ ...concordiumEnv(), [KEY]: value }).error).toBeDefined();
+  });
+
+  it.each(['.env.example', '.env.production.example', 'deploy/.env.example'])(
+    'is absent from %s',
+    (file) => {
+      expect(
+        readFileSync(join(__dirname, '../..', file), 'utf8'),
+      ).not.toContain(KEY);
+    },
+  );
 });

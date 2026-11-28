@@ -112,13 +112,20 @@ export class FacilitatorAdapter {
       // Every transaction is recorded before it is submitted.
       signer: withSubmissionRecording(signer, transactionHash),
       requireFinalization: true,
-      finalizationTimeoutMs: FINALIZATION_TIMEOUT_MS,
+      // The override is validated as testnet-only in src/config.
+      finalizationTimeoutMs:
+        cfg.finalizationTimeoutMs ?? FINALIZATION_TIMEOUT_MS,
       maxExpiryOffsetSeconds: Math.min(
         MAX_EXPIRY_OFFSET_SECONDS,
         cfg.maxTimeoutSeconds,
       ),
     });
     const facilitator = new x402Facilitator().register(network, scheme);
+    if (cfg.finalizationTimeoutMs !== undefined) {
+      this.logger.warn(
+        `TEST OVERRIDE: finalization timeout is ${cfg.finalizationTimeoutMs} ms`,
+      );
+    }
     this.logger.log(`Concordium facilitator ready for ${network}`);
 
     const local: FacilitatorClient = {

@@ -121,6 +121,8 @@ export interface ConcordiumConfig {
   /** Atomic units of `asset` per 1 USD, used to convert ANALYZE_PRICE_*. */
   priceUnitsPerUsd: number;
   maxTimeoutSeconds: number;
+  /** TEST ONLY (testnet): replaces the 60 s finalization wait. */
+  finalizationTimeoutMs?: number;
   sponsorMinBalanceCcd: number;
   registryMcpUrl: string;
   registryNetwork: string;
@@ -196,6 +198,9 @@ export default (): AppConfiguration => ({
     asset: process.env.CONCORDIUM_ASSET ?? 'CCD',
     priceUnitsPerUsd: Number(process.env.CONCORDIUM_PRICE_UNITS_PER_USD ?? 0),
     maxTimeoutSeconds: Number(process.env.CONCORDIUM_MAX_TIMEOUT_SECONDS ?? 0),
+    finalizationTimeoutMs: process.env.CONCORDIUM_FINALIZATION_TIMEOUT_MS
+      ? Number(process.env.CONCORDIUM_FINALIZATION_TIMEOUT_MS)
+      : undefined,
     sponsorMinBalanceCcd: Number(
       process.env.CONCORDIUM_SPONSOR_MIN_BALANCE_CCD ?? 0,
     ),

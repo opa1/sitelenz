@@ -128,6 +128,14 @@ export const envValidationSchema = Joi.object({
   CONCORDIUM_SPONSOR_MIN_BALANCE_CCD: requiredWhenConcordium(
     Joi.number().min(0),
   ),
+  // TEST ONLY: shortens the settlement's finalization wait, to force the
+  // unconfirmed (202 + reconcile) path. Refused unless the network is testnet.
+  // Deliberately absent from every env example.
+  CONCORDIUM_FINALIZATION_TIMEOUT_MS: Joi.when('CONCORDIUM_NETWORK', {
+    is: Joi.string().valid(CONCORDIUM_TESTNET_NETWORK_ID).required(),
+    then: Joi.number().integer().min(1),
+    otherwise: Joi.forbidden(),
+  }),
   CONCORDIUM_REGISTRY_MCP_URL: Joi.string()
     .uri({ scheme: ['https'] })
     .default('https://agent-registry-mcp.concordium.com/mcp'),
