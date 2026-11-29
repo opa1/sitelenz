@@ -107,14 +107,25 @@ describe('Agent Card serving, Concordium on', () => {
   });
 });
 
-describe('loadRegisteredAgentCard', () => {
+describe('Agent Card origin guard', () => {
+  it('boots when the card is for PUBLIC_BASE_URL', () => {
+    const card = loadRegisteredAgentCard('https://staging.sitelenz.online');
+    expect(card.equals(file)).toBe(true);
+  });
+
   it.each([
-    ['https://staging.sitelenz.online', 0],
-    ['https://api.sitelenz.online', 1],
-  ])('on %s warns %i time(s) about the card URL', (origin, warnings) => {
-    const warn = jest.fn();
-    expect(loadRegisteredAgentCard(origin, { warn }).equals(file)).toBe(true);
-    expect(warn).toHaveBeenCalledTimes(warnings);
+    'https://api.sitelenz.online',
+    'http://staging.sitelenz.online',
+    'https://staging.sitelenz.online:8443',
+  ])('stops the boot on %s', async (origin) => {
+    await expect(start(true, origin)).rejects.toThrow(
+      `is for https://staging.sitelenz.online, but PUBLIC_BASE_URL is ${origin}`,
+    );
+  });
+
+  it('is not applied with the flag off', async () => {
+    const { app } = await start(false, 'https://api.sitelenz.online');
+    await app.close();
   });
 });
 

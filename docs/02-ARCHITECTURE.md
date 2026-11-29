@@ -121,7 +121,7 @@ Only CCD offers are reconciled; a token offer stays pending and is logged. The s
 SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET .../:id/result`, without the `proof` block. Hex lowercase.
 
 ### Agent Card serving
-With `CONCORDIUM_ENABLED=true`, `GET /.well-known/agent-card.json` reads `agent-card/sitelenz.agent-card.json` once at boot as a Buffer and sends it unchanged, with `content-type: application/json` and `cache-control: no-transform`. The bytes are never re-serialized (the file is parsed once, only to warn if its URL is not this deployment's). A missing file stops the boot. With the flag off the generated discovery document is served, as before; `/.well-known/agent.json` is unchanged either way.
+With `CONCORDIUM_ENABLED=true`, `GET /.well-known/agent-card.json` reads `agent-card/sitelenz.agent-card.json` once at boot as a Buffer and sends it unchanged, with `content-type: application/json` and `cache-control: no-transform`. The bytes are never re-serialized (the file is parsed once, only to check its `url`). The boot stops if the file is missing, or if the origin of the card's `url` differs from the origin of `PUBLIC_BASE_URL`; so enabling Concordium on a deployment needs a card built for its origin. With the flag off the generated discovery document is served, as before; `/.well-known/agent.json` is unchanged either way.
 
 Nothing compresses the response: the app has no compression plugin and the staging Caddy block has no `encode` (both tested). How the verifier treats a compressed response is UNVERIFIED, so P3 must still confirm `verify_agent_card` returns `match: true` against the live URL, and step 9 of `staging/README.md` checks the proxy.
 

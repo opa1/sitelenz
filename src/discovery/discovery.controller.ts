@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Logger, Req, Res } from '@nestjs/common';
+import { Controller, Get, Header, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -127,10 +127,7 @@ export class DiscoveryController {
     this.baseUrl = appConfig.publicBaseUrl;
     this.ogImageUrl = `${this.baseUrl}/og-image.png`;
     if (appConfig.concordiumEnabled) {
-      this.registeredCard = loadRegisteredAgentCard(
-        this.baseUrl,
-        new Logger(DiscoveryController.name),
-      );
+      this.registeredCard = loadRegisteredAgentCard(this.baseUrl);
     }
   }
 
