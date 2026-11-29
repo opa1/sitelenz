@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    # The production VM is ARM64, so the check builds and runs natively on ARM64
+    # (standard runner, free for public repositories).
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
 
     # Throwaway services, gone when the job ends. Redis too: the app needs it.
@@ -48,11 +50,44 @@ jobs:
         with:
           persist-credentials: false
 
+      # The same builder, Dockerfile and targets as deploy-production.yml, which
+      # builds linux/amd64,linux/arm64 under QEMU. Here: the VM's platform only,
+      # loaded locally and never pushed.
+      - uses: docker/setup-buildx-action@v3
+
       - name: Build the production image
-        run: docker build --target production -t check-api .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: production
+          platforms: linux/arm64
+          load: true
+          push: false
+          provenance: false
+          tags: check-api
+          cache-from: type=gha,scope=build-check
+          cache-to: type=gha,mode=max,scope=build-check
 
       - name: Build the migrator image
-        run: docker build --target migrator -t check-migrator .
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: migrator
+          platforms: linux/arm64
+          load: true
+          push: false
+          provenance: false
+          tags: check-migrator
+          cache-from: type=gha,scope=build-check
+          cache-to: type=gha,mode=max,scope=build-check
+
+      - name: Both images are ARM64
+        run: |
+          for image in check-api check-migrator; do
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
+          done
 
       - name: The image holds the committed agent card
         run: |
