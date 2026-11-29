@@ -13,8 +13,12 @@ env:
   IMAGE_OWNER: opa1
   REPO_NAME: sitelenz
 
+# Every job runs from main only. workflow_dispatch can target any branch or tag,
+# and the run uses that ref's copy of this file, so these guards only protect
+# refs that carry them.
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +48,7 @@ jobs:
 
   build-and-push:
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -115,9 +120,6 @@ jobs:
 
   deploy:
     needs: build-and-push
-    # Production deploys from main only. workflow_dispatch can target any branch
-    # or tag, and the run uses that ref's copy of this file, so this guard only
-    # protects refs that carry it.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
