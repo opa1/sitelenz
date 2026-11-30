@@ -6,7 +6,9 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: production-deploy
+  # One queue per ref: a run from another ref can never queue behind a main
+  # deploy, or cancel one that is waiting.
+  group: production-deploy-${{ github.ref }}
   cancel-in-progress: false
 
 env:
