@@ -1,28 +1,31 @@
-# Staging (staging.sitelenz.online): its OWN compose project, run from
-# /opt/apps/sitelenz-staging on the server. Not part of deploy/compose.yml, and
-# no workflow copies or runs this file. See staging/README.md.
+# Staging (staging.sitelenz.online): its OWN compose project in
+# /opt/apps/sitelenz-staging on the server, deployed by
+# .github/workflows/deploy-staging.yml through staging/deploy.sh. Not part of
+# deploy/compose.yml. See staging/README.md.
 #
-# Two env files in the project directory, both server state:
-#   .env     compose variables only (IMAGE_TAG, port, limits)
-#   app.env  the application's settings and secrets (from staging/env.example)
+# Two files in that directory, both server state:
+#   .env       the application's settings and secrets (from staging/env.example)
+#   image.env  which image runs; written by deploy.sh after a healthy deploy
+#
+# By hand, always name image.env: docker compose --env-file image.env ps
 name: sitelenz-staging
 
 services:
   # A service name of its own: it is a DNS alias on the shared network.
   sitelenz-staging-api:
-    image: sitelenz-staging-api:${IMAGE_TAG:?set IMAGE_TAG in .env}
-    # Built on this server; never pulled.
-    pull_policy: never
+    image: ghcr.io/${IMAGE_OWNER:?set in image.env}/${REPO_NAME:?set in image.env}-api:${IMAGE_TAG:?set in image.env}
     container_name: sitelenz-staging-api
     restart: unless-stopped
     shm_size: '256mb'
+    # Production shares the same 2 CPUs.
     cpus: ${STAGING_CPUS:-1.0}
     mem_limit: ${STAGING_MEM_LIMIT:-2g}
     ports:
-      # Inside the container the app listens on 3002 (the image's healthcheck).
-      - '127.0.0.1:${STAGING_PORT:-3012}:3002'
+      # Loopback only, behind Caddy. Inside the container the app listens on
+      # 3002 (the image's healthcheck).
+      - '127.0.0.1:3007:3002'
     env_file:
-      - app.env
+      - .env
     networks:
       - alpha
 

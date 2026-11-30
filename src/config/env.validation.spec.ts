@@ -263,34 +263,29 @@ describe('env validation: deployment settings', () => {
 });
 
 describe('staging/env.example', () => {
-  /** The file as the server will have it: blanks filled, two lines appended. */
-  const filled = () => {
-    const env: Record<string, string> = {
-      DATABASE_URL: 'postgresql://u:p@postgres:5432/sitelenz_staging',
-      WEBHOOK_SECRET: 'w',
-    };
-    const text = readFileSync(
-      join(__dirname, '../../staging/env.example'),
-      'utf8',
-    );
+  const text = readFileSync(
+    join(__dirname, '../../staging/env.example'),
+    'utf8',
+  );
+  const settings = () => {
+    const env: Record<string, string> = {};
     for (const line of text.split(/\r?\n/)) {
       const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
       if (match) env[match[1]] = match[2];
     }
     // Set by every Node deployment; Nest allows keys the schema does not name.
     delete env.NODE_ENV;
-    return {
-      ...env,
-      CLOUDINARY_CLOUD_NAME: 'c',
-      CLOUDINARY_API_KEY: 'k',
-      CLOUDINARY_API_SECRET: 's',
-      GROQ_API_KEY: 'g',
-      CONCORDIUM_SITELENZ_ACCOUNT: ACCOUNT_A,
-      CONCORDIUM_SITELENZ_KEY: KEY_A,
-      CONCORDIUM_SPONSOR_ACCOUNT: ACCOUNT_B,
-      CONCORDIUM_SPONSOR_KEY: KEY_B,
-    };
+    return env;
   };
+  /** The file as the server will have it, with the placeholders replaced. */
+  const filled = () => ({
+    ...settings(),
+    DATABASE_URL: 'postgresql://u:p@postgres:5432/sitelenz_staging_db',
+    CONCORDIUM_SITELENZ_ACCOUNT: ACCOUNT_A,
+    CONCORDIUM_SITELENZ_KEY: KEY_A,
+    CONCORDIUM_SPONSOR_ACCOUNT: ACCOUNT_B,
+    CONCORDIUM_SPONSOR_KEY: KEY_B,
+  });
 
   it('is a complete, valid configuration once filled in', () => {
     const { error, value } = validate(filled());
@@ -298,12 +293,30 @@ describe('staging/env.example', () => {
     expect(value.CONCORDIUM_ENABLED).toBe(true);
   });
 
-  it('uses testnet, staging URLs and its own prefix and folder', () => {
-    expect(filled()).toMatchObject({
+  it('does not boot with its account and key placeholders', () => {
+    expect(validate(settings()).error).toBeDefined();
+  });
+
+  it('uses testnet, staging URLs and its own database, prefix and folder', () => {
+    expect(settings()).toMatchObject({
       NETWORK: 'testnet',
       PUBLIC_BASE_URL: 'https://staging.sitelenz.online',
       REDIS_KEY_PREFIX: 'sitelenz-staging',
       CLOUDINARY_FOLDER: 'sitelenz-staging',
     });
+    expect(settings().DATABASE_URL).toMatch(/\/sitelenz_staging_db$/);
+  });
+
+  it('has no empty line, and omits the optional node and registry settings', () => {
+    expect(text).not.toMatch(/^[A-Z0-9_]+=[ \t]*\r?$/m);
+    expect(
+      Object.keys(settings()).filter((key) =>
+        /_GRPC_|_REGISTRY_|_FINALIZATION_/.test(key),
+      ),
+    ).toEqual([]);
+  });
+
+  it('sets a whole-number sponsor balance warning', () => {
+    expect(settings().CONCORDIUM_SPONSOR_MIN_BALANCE_CCD).toMatch(/^\d+$/);
   });
 });

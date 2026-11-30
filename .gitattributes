@@ -1,2 +1,4 @@
 docs/baseline/** -text
 agent-card/** -text
+# Piped to bash on the server.
+*.sh text eol=lf

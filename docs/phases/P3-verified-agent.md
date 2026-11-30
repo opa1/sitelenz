@@ -6,12 +6,12 @@ Prerequisite: P2 approved, D3 and D5 decided.
 
 1. **Staging plan (agent prepares, Daniel applies) [D5].** A second service on the VM for `staging.sitelenz.online`, fully separate from production. Follow "Staging deployment" in `02-ARCHITECTURE.md`:
    - its own compose project in its own directory. **Not** a new service in `deploy/compose.yml` (the production workflow copies that file to the server);
-   - its own database **and** database role in the shared Postgres. Not a schema in the production database;
-   - its own `REDIS_KEY_PREFIX`, port (**confirm it is free on the server before using it**), env file (Algorand testnet + Concordium testnet + flag on), `WEBHOOK_SECRET`, Groq API key, Cloudinary folder, and CPU and memory limits;
-   - images built on the server from a source archive, and pinned so production's `docker image prune -af` cannot remove them;
+   - its own database, `sitelenz_staging_db`, in the shared Postgres (it exists before the first deploy). Not a schema in the production database;
+   - its own `REDIS_KEY_PREFIX`, port 3007 (**confirm it is free on the server before using it**), env file (Algorand testnet + Concordium testnet + flag on), `WEBHOOK_SECRET`, Groq API key, Cloudinary folder, and CPU and memory limits;
+   - images built by `.github/workflows/deploy-staging.yml` and deployed by `staging/deploy.sh` on a push to `feat/concordium`;
    - DNS record and Caddy block for the subdomain.
 
-   Must not touch the production service, its env, its DB or its deploy workflow. The plan and the exact commands are in `staging/README.md`. **[HUMAN]** Daniel reviews and runs them.
+   Must not touch the production service, its env, its DB or its deploy workflow. The plan and the exact commands are in `staging/README.md`. **[HUMAN]** Daniel does the one-time server setup and approves each push.
 
    1a. **Settings staging needs (code, do first).**
    - `PUBLIC_BASE_URL`, default `https://api.sitelenz.online`, replacing the hard-coded value at `src/discovery/discovery.controller.ts:6` and `src/main.ts:66`.

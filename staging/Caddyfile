@@ -2,5 +2,5 @@
 # SiteLenz staging. Appended to the shared Caddyfile on the server.
 # No `encode` here: the agent card's bytes are hashed on chain.
 staging.sitelenz.online {
-	reverse_proxy 127.0.0.1:3012
+	reverse_proxy 127.0.0.1:3007
 }

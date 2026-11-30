@@ -1,126 +1,84 @@
 # Staging: staging.sitelenz.online
 
-Daniel reviews and runs these. Nothing here runs from CI. It shares the production VM (`129.213.16.57`) but has its own compose project, directory, database, role, Redis prefix, port, env file and images.
+**A push to `feat/concordium` deploys staging** (`.github/workflows/deploy-staging.yml`). It shares the production VM (`129.213.16.57`) but has its own compose project, directory, database, Redis prefix, port, env file and images.
 
-**Shared with production, so take care:** the machine (CPU, memory, disk), the `alpha` network, the Postgres server, the Redis server and Caddy.
+**Shared with production, so take care:** the machine (2 CPUs, memory, disk), the `alpha` network, the Postgres server, the Redis server and its password, Caddy, and the SSH and GHCR secrets.
 
-**Stop at the first command that fails or prints something unexpected.** Run no command from `deploy/`.
+| | Staging |
+|---|---|
+| Directory | `/opt/apps/sitelenz-staging/` |
+| Container | `sitelenz-staging-api`, limited to 1 CPU and 2 GB |
+| Port | `127.0.0.1:3007` |
+| Database | `sitelenz_staging_db` |
+| Redis prefix | `sitelenz-staging:` |
+| Images | `ghcr.io/opa1/sitelenz-staging-api` and `-migrator`, tag `staging-<12-character sha>` |
 
-## Before you start
-- The build check (`.github/workflows/build-check.yml`) must have passed for the commit you deploy.
-- Have ready: a Testnet Algorand address, a separate Groq API key, Cloudinary credentials, the Redis password, Account A and B addresses and keys (testnet).
-- Do not push or merge to `main` while building (a production deploy prunes unused images).
-- **No Algorand payments on staging**, Concordium only (`docs/06-TESTING.md`). An Algorand payment would list staging in the facilitator's public catalog.
+**No Algorand payments on staging**, Concordium only (`docs/06-TESTING.md`). An Algorand payment would list staging in the facilitator's public catalog.
 
-## 1. On your machine: make the source archive
+## Once, before the first push
+Do all of this first: the first push deploys.
+
+### 1. Database
+`sitelenz_staging_db` and a user for it must already exist in the shared Postgres. Use a user with no rights on any other database. This runbook does not create them.
+
+### 2. Port and room
 ```bash
-git switch feat/concordium
-git status --short                      # must print nothing
-SHA=$(git rev-parse --short HEAD); echo $SHA
-git -c core.autocrlf=false archive --format=tar.gz -o ../sitelenz-staging-$SHA.tar.gz HEAD
-sha256sum agent-card/sitelenz.agent-card.json
-scp ../sitelenz-staging-$SHA.tar.gz <user>@129.213.16.57:/tmp/
-```
-
-## 2. On the server: check the port and the room
-```bash
-ssh <user>@129.213.16.57
-ss -ltnH 'sport = :3012'                # must print NOTHING (port free)
-docker ps -a --format '{{.Names}}\t{{.Ports}}' | grep -c 3012    # must print 0
-nproc; free -h; df -h /var/lib/docker   # see "Sizing" below
-docker stats --no-stream
+ss -ltnH 'sport = :3007'                     # must print NOTHING (port free)
+docker ps -a --format '{{.Names}}\t{{.Ports}}' | grep -c ':3007->'    # must print 0
+nproc; free -h; df -h /var/lib/docker
 docker network inspect alpha >/dev/null && echo "alpha network ok"
 curl -fsS https://api.sitelenz.online/health    # production healthy before we start
 ```
-If 3012 is taken, pick another free port and use it in `.env` (step 6) and the Caddy block.
+Continue only if at least 2.5 GB of memory is available and at least 10 GB of disk is free. These are estimates, not measurements on this server.
 
-**Sizing.** The defaults are 1 CPU and 2 GB, with one analysis at a time. Continue only if at least 2.5 GB of memory is available and at least 15 GB of disk is free. These are estimates, not measurements on this server.
-
-## 3. Unpack
+### 3. Directory
+It must belong to the SSH user the workflow uses (`SERVER_USER`).
 ```bash
-SHA=<the value from step 1>
-sudo mkdir -p /opt/apps/sitelenz-staging && sudo chown "$USER" /opt/apps/sitelenz-staging
+sudo mkdir -p /opt/apps/sitelenz-staging
+sudo chown <SERVER_USER> /opt/apps/sitelenz-staging
+```
+
+### 4. Settings
+From your machine, then on the server:
+```bash
+scp staging/env.example <SERVER_USER>@129.213.16.57:/opt/apps/sitelenz-staging/.env
+
 cd /opt/apps/sitelenz-staging
-mkdir -p src/$SHA && tar -xzf /tmp/sitelenz-staging-$SHA.tar.gz -C src/$SHA
-sha256sum src/$SHA/agent-card/sitelenz.agent-card.json    # same as on your machine
-cp src/$SHA/staging/compose.yml .
+chmod 600 .env
+nano .env                                    # replace every REPLACE value
+grep -nE '^[A-Z0-9_]+=(.*REPLACE|$)' .env    # must print nothing
+grep -c '^REDIS_KEY_PREFIX=sitelenz-staging$' .env    # must print 1
+grep -c '/sitelenz_staging_db$' .env         # must print 1
 ```
+If the host `postgres` or `redis` is not how production reaches them, use the same hosts as production. The workflow never copies or overwrites `.env`.
 
-## 4. Database and role
-The role owns only the staging database.
-```bash
-docker ps --format '{{.Names}}\t{{.Image}}' | grep -i postgres
-PG=<container name from the line above>
-PGADMIN=$(docker exec "$PG" printenv POSTGRES_USER); PGADMIN=${PGADMIN:-postgres}
-docker exec "$PG" psql -U "$PGADMIN" -d postgres -Atc "show server_version"
-docker exec "$PG" psql -U "$PGADMIN" -d postgres -Atc \
-  "select datname from pg_database; select rolname from pg_roles where rolname='sitelenz_staging'"
-# Neither a sitelenz_staging database nor role may exist yet.
-
-DB_PW=$(openssl rand -hex 24)
-printf "CREATE ROLE sitelenz_staging LOGIN PASSWORD '%s' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 20;\nCREATE DATABASE sitelenz_staging OWNER sitelenz_staging;\nREVOKE ALL ON DATABASE sitelenz_staging FROM PUBLIC;\n" "$DB_PW" \
-  | docker exec -i "$PG" psql -U "$PGADMIN" -d postgres -v ON_ERROR_STOP=1
-
-# Read-only check against production: both must print f.
-docker exec "$PG" psql -U "$PGADMIN" -d sitelenz_db -Atc \
-  "select has_table_privilege('sitelenz_staging','analyze_jobs','select'), has_schema_privilege('sitelenz_staging','public','create')"
-```
-If either prints `t`, stop. By Postgres default the new role can still *connect* to other databases, without rights on their tables. Removing that would mean changing the production database's permissions, which this plan does not do.
-
-## 5. App settings
-```bash
-cd /opt/apps/sitelenz-staging
-( umask 077; cp src/$SHA/staging/env.example app.env )
-chmod 600 app.env
-printf 'DATABASE_URL=postgresql://sitelenz_staging:%s@postgres:5432/sitelenz_staging\nWEBHOOK_SECRET=%s\n' \
-  "$DB_PW" "$(openssl rand -hex 32)" >> app.env
-unset DB_PW
-nano app.env                            # fill every blank and REPLACE value
-grep -nE '^[A-Z0-9_]+=$|REPLACE' app.env    # only CONCORDIUM_AGENT_TOKEN_ID= may remain
-grep -c '^REDIS_KEY_PREFIX=sitelenz-staging$' app.env    # must print 1
-```
-If the `DATABASE_URL` host `postgres` is not how production reaches Postgres, use the same host as production does.
-
-## 6. Build and protect the images
-Production runs `docker image prune -af` on each deploy, which removes every image no container uses. A stopped container keeps each staging image.
-```bash
-cd /opt/apps/sitelenz-staging/src/$SHA
-nice docker build --target production -t sitelenz-staging-api:$SHA . \
-  && docker create --name sitelenz-staging-keep-api-$SHA sitelenz-staging-api:$SHA
-nice docker build --target migrator -t sitelenz-staging-migrator:$SHA . \
-  && docker create --name sitelenz-staging-keep-migrator-$SHA sitelenz-staging-migrator:$SHA
-docker images | grep sitelenz-staging   # two images
-cd /opt/apps/sitelenz-staging
-printf 'IMAGE_TAG=%s\nSTAGING_PORT=3012\nSTAGING_CPUS=1.0\nSTAGING_MEM_LIMIT=2g\n' "$SHA" > .env
-```
-`nice` lowers only the client's priority; the build itself still competes with production, so do it at a quiet time.
-
-## 7. Migrate, then start
-```bash
-cd /opt/apps/sitelenz-staging
-docker run --rm --network alpha --env-file app.env sitelenz-staging-migrator:$SHA
-# The first lines must name the database "sitelenz_staging". All migrations apply.
-docker compose -p sitelenz-staging config --services      # only sitelenz-staging-api
-docker compose -p sitelenz-staging up -d
-sleep 15; docker ps --filter name=sitelenz-staging-api
-curl -fsS http://127.0.0.1:3012/health
-docker logs --tail 50 sitelenz-staging-api
-curl -fsS https://api.sitelenz.online/health    # production still healthy
-```
-
-## 8. Caddy (the one shared change)
-Check where the Caddyfile is and how the `api.sitelenz.online` block is served; the commands assume Caddy runs under systemd with `/etc/caddy/Caddyfile`.
+### 5. Caddy (the one shared change)
+Check where the Caddyfile is first; the commands assume Caddy runs under systemd with `/etc/caddy/Caddyfile`. Copy `staging/Caddyfile` to the server's `/tmp/staging.caddy`.
 ```bash
 systemctl status caddy --no-pager | head -5
 sudo grep -n "sitelenz" /etc/caddy/Caddyfile    # api block only, no staging block yet
 sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-staging
-sudo tee -a /etc/caddy/Caddyfile < src/$SHA/staging/Caddyfile
+sudo tee -a /etc/caddy/Caddyfile < /tmp/staging.caddy
 sudo caddy validate --config /etc/caddy/Caddyfile \
   && sudo systemctl reload caddy
 # If validation fails: sudo cp /etc/caddy/Caddyfile.before-staging /etc/caddy/Caddyfile
 ```
+The site answers 502 until the first deploy.
 
-## 9. Check from outside
+## Deploying
+Push to `feat/concordium`. The workflow runs:
+
+1. **verify**: install, build, typecheck, tests.
+2. **build-and-push**: `linux/amd64` and `linux/arm64`, both targets, then checks both manifests.
+3. **deploy**: copies `compose.yml` and `deploy.sh` to the server, then runs `deploy.sh`.
+
+`deploy.sh` pulls both images (aborting if either fails), runs the migrator (aborting before the container is touched if it fails), recreates the container, waits for `http://127.0.0.1:3007/health`, and only then writes `image.env`. Last it removes dangling images.
+
+- Do not run a production deploy at the same time: its `docker image prune -af` can remove staging images that were pulled but not yet running.
+- Old staging images stay on disk until a production deploy prunes them.
+- The deploy does not wait for the build check (`build-check.yml`), which runs on the same push.
+
+## Check from outside
 ```bash
 curl -fsS https://api.sitelenz.online/health
 curl -fsS https://staging.sitelenz.online/health            # has a "concordium" block
@@ -134,16 +92,28 @@ curl -sD - -o /dev/null -H 'Accept-Encoding: gzip, br, zstd' $URL
 ```
 Both hashes must equal the one in `agent-card/README.md`, and the headers must show no `content-encoding`. If they differ, a proxy setting (for example a global `encode`) is altering the response: stop, and do not register.
 
-## Updating staging
-Repeat steps 1 and 3 with the new commit, then 6 and 7. Afterwards remove the old `sitelenz-staging-keep-*` containers and old staging images by name. Never run `docker system prune` or `docker container prune` on this server.
+The health check answers even when the Concordium node cannot be reached (`sponsorBalanceCcd` is then null), and it does not test the database or Redis.
+
+## If a deploy fails
+- **Pull or migration failed:** the running container was not touched.
+- **Health check failed:** the new, unhealthy container is running; `image.env` still names the last healthy tag. Roll back.
+
+## Rollback
+```bash
+cd /opt/apps/sitelenz-staging
+docker logs --tail 100 sitelenz-staging-api
+nano image.env          # set IMAGE_TAG to the last healthy staging-<sha>
+GHCR_USER=<ghcr user> GHCR_TOKEN=<ghcr token> bash deploy.sh
+```
+Migrations are not reversed. Before the first healthy deploy there is no `image.env` and nothing to roll back to.
+
+By hand, compose needs the image file named: `docker compose --env-file image.env ps`.
 
 ## Removing staging
+Stop pushing to the branch (or disable the workflow) first.
 ```bash
-cd /opt/apps/sitelenz-staging && docker compose -p sitelenz-staging down
-docker ps -a --format '{{.Names}}' | grep '^sitelenz-staging-keep-' | xargs -r docker rm
-docker images --format '{{.Repository}}:{{.Tag}}' | grep '^sitelenz-staging-' | xargs -r docker rmi
+cd /opt/apps/sitelenz-staging && docker compose --env-file image.env down
+docker images --format '{{.Repository}}:{{.Tag}}' | grep '^ghcr.io/opa1/sitelenz-staging-' | xargs -r docker rmi
 sudo nano /etc/caddy/Caddyfile      # delete the staging block, then validate and reload
-# Database and role, only if their data is no longer wanted:
-#   DROP DATABASE sitelenz_staging;  DROP ROLE sitelenz_staging;
 ```
-Staging's Redis keys all start with `sitelenz-staging:`.
+Staging's Redis keys all start with `sitelenz-staging:`. Its database is left as it is.
