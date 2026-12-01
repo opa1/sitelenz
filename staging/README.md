@@ -50,6 +50,8 @@ grep -nE '^[A-Z0-9_]+=(.*REPLACE|$)' .env    # must print nothing
 grep -c '^REDIS_KEY_PREFIX=sitelenz-staging$' .env    # must print 1
 grep -c '/sitelenz_staging_db$' .env         # must print 1
 ```
+Proof verification needs `CONCORDIUM_AGENT_TOKEN_ID=1597`; add it to an `.env` written before that line was in the template, then recreate the container.
+
 If the host `postgres` or `redis` is not how production reaches them, use the same hosts as production. The workflow never copies or overwrites `.env`.
 
 ### 5. Caddy (the one shared change)

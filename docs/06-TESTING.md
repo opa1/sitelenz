@@ -34,6 +34,7 @@ Every phase: `npx tsc --noEmit`, lint (no new errors), `npm run build`, `npm tes
 - `GET /v1/proofs/:id` returns `valid: true`; editing one field in a submitted report gives `valid: false` with a reason.
 - Kill the gRPC connection (mock): analysis still completes; anchor ends `failed` and can be retried.
 - Payload length assertion covered by a unit test.
+- Jest covers: valid, tampered, wrong sender, inactive agent, pending and failed anchors (mocked adapter and registry). The live checks above need a running API with a database and Redis.
 
 ## P5
 - MCP Inspector lists all tools with schemas.

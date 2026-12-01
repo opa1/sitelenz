@@ -106,20 +106,24 @@ Settlement waits up to 60 s for finality, so a payment can succeed after the req
 Only CCD offers are reconciled; a token offer stays pending and is logged. The settlement lock and the schedule assume one API instance.
 
 ### Anchoring (F3)
-1. `completeJob` runs as today. After it commits, if enabled, enqueue `report-anchor` with the job id. Never inside the completion transaction; never able to fail the job.
-2. Processor: load stored result, canonical hash, build payload, assert `< 256` bytes [C59], RegisterData from A, wait for finalization, save tx hash and status. Retries with backoff; final failure sets `failed`.
+1. `completeJob` runs as today. After it commits, if enabled, the job is marked `pending` and queued on `report-anchor` under its id, in the background: never inside the completion write, never awaited, never able to fail or delay the job. If queueing fails the anchor is `failed`.
+2. Processor (one at a time, because the transactions share A's nonce): load the stored result, canonical hash, build the payload, assert `< 256` bytes [C59], RegisterData from A, save the tx hash, wait for finalization, mark `anchored`. 8 attempts with doubling backoff from 30 s; after the last, `failed`. A retry waits for the transaction already sent, and sends again only if it was rejected or is still unknown 12 minutes later (past its 10 minute expiry). A crash between sending and saving can anchor the same hash twice: one extra fee, no harm. A failed anchor can be queued again in code (`ReportsService.enqueue`); there is no public route, since every anchor costs A a fee.
 
 ### Verification
 1. Recompute the hash (stored result or submitted body, excluding the `proof` block).
 2. Find the anchor transaction: `anchorTxHash` stored with the job (`GET`), or named in the submitted proof block (`POST`). Fetch it from the node; decode the RegisterData payload.
-3. Valid if payload is exactly `sitelenz:v1:<recomputed hash>`, sender is A, A owns `CONCORDIUM_AGENT_TOKEN_ID` and it is Active (registry service).
-4. Return `{ valid, reasons[], reportHash, anchorTxHash, explorerUrl, agent }`.
+3. Valid if the transaction is **final**, its payload is exactly `sitelenz:v1:<recomputed hash>`, its sender is A, and `CONCORDIUM_AGENT_TOKEN_ID` is Active and owned by A (registry `agent_of`, cached 60 s). A node or registry that cannot be reached is never a pass.
+4. Return `{ valid, reasons[], reportHash, anchorTxHash, explorerUrl, agent }`. `POST` takes the report itself, exactly as the result route returned it. Both routes are free and exist only with the flag on.
+
+Reasons: `not_anchored`, `anchor_pending`, `anchor_failed`, `not_a_report`, `no_anchor_transaction_in_proof`, `report_cannot_be_hashed`, `node_unavailable`, `anchor_transaction_not_found`, `anchor_not_final`, `not_a_data_registration`, `not_a_sitelenz_anchor`, `report_hash_mismatch`, `wrong_sender`, `agent_not_configured`, `agent_check_unavailable`, `agent_not_owned_by_sender`, `agent_not_active`.
+
+Verification checks the chain and the agent **as they are now**: if the agent is revoked, earlier reports stop verifying.
 
 ### Anchor payload (public)
 `sitelenz:v1:<sha256hex>`: 12 + 64 = 76 bytes. No job id, because the job id unlocks the result and anything on chain is public. Only the proof block links a report to its anchor transaction. A valid proof shows that SiteLenz anchored exactly this content; it does not name a job (composite results contain their `analyzeJobId`, so their hash covers it; two byte-identical results share one hash).
 
 ### Canonical hashing rule (public)
-SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET .../:id/result`, without the `proof` block. Hex lowercase.
+SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET .../:id/result`, without the `proof` block. Hex lowercase. That object includes `payerIdentity` for a Concordium payment, so the statement is anchored too.
 
 ### Agent Card serving
 With `CONCORDIUM_ENABLED=true`, `GET /.well-known/agent-card.json` reads the registered card, `agent-card/sitelenz.agent-card.v2.json`, once at boot as a Buffer and sends it unchanged, with `content-type: application/json` and `cache-control: no-transform`. The bytes are never re-serialized (the file is parsed once, only to check its `url`). The boot stops if the file is missing, or if the origin of the card's `url` differs from the origin of `PUBLIC_BASE_URL`; so enabling Concordium on a deployment needs a card built for its origin. With the flag off the generated discovery document is served, as before; `/.well-known/agent.json` is unchanged either way.

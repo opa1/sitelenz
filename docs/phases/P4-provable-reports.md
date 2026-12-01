@@ -2,6 +2,8 @@
 
 Prerequisite: P3 approved (token id known).
 
+**Status, 1 Dec 2026:** steps 1 to 7 are implemented and pass in Jest; step 8 (live) is not done.
+
 ## Steps
 1. **Hashing.** `report-hash.service.ts`: RFC 8785 via `canonicalize` [C40], SHA-256, lowercase hex. Input: the exact `result` object returned by `GET .../:id/result`, minus any `proof` block. Unit tests with fixed vectors. Handle the Jest/ESM issue by keeping `canonicalize` behind the service and mocking or adapting it in tests; report which.
 2. **Migration.** Additive: `reportHash`, `anchorTxHash`, `anchorStatus`, `anchoredAt`.
