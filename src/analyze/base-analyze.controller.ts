@@ -12,6 +12,7 @@ import { getValidatedNormalizedUrl } from '../x402/validated-url';
 import { getPaymentRecord } from '../x402/payment-record';
 import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import { buildReport } from './report';
+import { ReportsService } from '../proofs/reports.service';
 import {
   ANALYZE_AI_SUMMARY_JOB_NAME,
   ANALYZE_AI_SUMMARY_QUEUE,
@@ -137,6 +138,7 @@ export class BaseAnalyzeController {
     @InjectQueue(ANALYZE_FULL_QUEUE) fullQueue: Queue<AnalyzeJobData>,
     // Provided only when CONCORDIUM_ENABLED=true.
     @Optional() private readonly concordiumPayments?: ConcordiumPaymentStore,
+    @Optional() private readonly reports?: ReportsService,
   ) {
     this.queues = {
       technology: technologyQueue,
@@ -281,7 +283,9 @@ export class BaseAnalyzeController {
       };
     }
 
-    // With the flag off the stored result goes out as it is.
+    // With the flag off the stored result goes out as it is. With it on, the
+    // report may carry the payer identity and a proof block.
+    if (this.reports) return { ready: true, result: this.reports.present(job) };
     return {
       ready: true,
       result: this.concordiumPayments

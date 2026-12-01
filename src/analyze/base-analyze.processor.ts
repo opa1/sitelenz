@@ -1,3 +1,4 @@
+import { Inject, Optional } from '@nestjs/common';
 import { WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import { AnalyzeJobStatus, CrawlType, type Prisma } from '@prisma/client';
@@ -5,6 +6,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import type { RawObservations } from '../common/browser/raw-observations.interface';
 import { normalizeUrl } from '../common/utils/normalize-url.util';
 import { sanitizeForJsonb } from '../common/utils/json-sanitize.util';
+import { ReportsService } from '../proofs/reports.service';
 import { CrawlCacheService } from './crawl-cache.service';
 import { LightweightFetchService } from './lightweight-fetch.service';
 import type { LightweightObservations } from './lightweight-observations.interface';
@@ -110,6 +112,11 @@ export abstract class BaseAnalyzeProcessor extends WorkerHost {
     });
   }
 
+  /** Provided only when CONCORDIUM_ENABLED=true. */
+  @Optional()
+  @Inject(ReportsService)
+  protected readonly reports?: ReportsService;
+
   protected async completeJob(
     analyzeJobId: string,
     result: Record<string, any>,
@@ -126,6 +133,8 @@ export abstract class BaseAnalyzeProcessor extends WorkerHost {
         result: sanitizeForJsonb(result) as Prisma.InputJsonValue,
       },
     });
+    // After the completion has committed; returns at once and never throws.
+    this.reports?.requestAnchor(analyzeJobId);
   }
 
   protected async failJob(

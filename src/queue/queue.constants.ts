@@ -17,6 +17,10 @@ export const WORKER_POLL_TUNING = {
   stalledInterval: 300_000, // ms (default 30_000) - stalled-job sweep cadence
 } as const;
 
+// Concordium P4: report anchoring. Registered only with the flag on.
+export const REPORT_ANCHOR_QUEUE = 'report-anchor';
+export const REPORT_ANCHOR_JOB_NAME = 'anchor-report';
+
 export const ANALYZE_WEBHOOK_QUEUE = 'analyze-webhook';
 export const ANALYZE_WEBHOOK_JOB_NAME = 'deliver-analyze-webhook';
 

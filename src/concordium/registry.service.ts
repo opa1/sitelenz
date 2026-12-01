@@ -31,8 +31,7 @@ export class RegistryCallError extends Error {}
  * address or an account address); `check_account_badges` and `agents_by_owner`
  * take `owner_account`.
  *
- * Status: typed skeleton. Caching, retry-after handling and the tier logic are
- * built in P6; nothing calls this yet and it has not been exercised live in P1.
+ * Callers cache and back off: proofs ask `agent_of` (AgentStatusService).
  */
 @Injectable()
 export class RegistryService {

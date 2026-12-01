@@ -173,6 +173,10 @@ jobs:
           ROUTES
           fetch -o out localhost:3002/docs-json
           same /docs-json docs/baseline/pre-p3/openapi.json
+          # Proof routes exist only with the flag on.
+          test "$(fetch -o /dev/null -w '%{http_code}' localhost:3002/v1/proofs/sl_aj_none)" = 404
+          fetch -o out localhost:3002/v1/proofs/sl_aj_none
+          if grep -q 'Analyze job' out; then exit 1; fi
           # Version 2 of the card exists only with the flag on.
           test "$(fetch -o /dev/null -w '%{http_code}' localhost:3002/.well-known/agent-card.v2.json)" = 404
           test "$fail" = 0
@@ -202,6 +206,13 @@ jobs:
 
           # Reads the new table, so the migrations and the module are in place.
           test "$(curl -sS -o /dev/null -w '%{http_code}' localhost:3002/v1/payments/concordium/$(printf '0%.0s' $(seq 64)))" = 404
+
+      - name: The proof routes answer
+        run: |
+          # An unknown job reads the new anchor columns; an empty report is invalid.
+          curl -sS localhost:3002/v1/proofs/sl_aj_none | grep -q 'Analyze job'
+          curl -sS -H 'content-type: application/json' -d '{}' localhost:3002/v1/proofs/verify \
+            | jq -e '.valid == false and .reasons == ["no_anchor_transaction_in_proof"]'
 
       - name: Both card URLs serve the committed file, compressed or not
         run: |

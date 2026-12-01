@@ -77,6 +77,11 @@ model AnalyzeJob {
   paymentTxHash       String?
   // Concordium payments only: the payer's identity provider, or 'unknown'.
   payerIdentityProvider String?
+  // Concordium P4 (additive, nullable): the report's on-chain anchor.
+  reportHash          String?
+  anchorTxHash        String?
+  anchorStatus        AnchorStatus?
+  anchoredAt          DateTime?
 
   webhookDeliveries AnalyzeWebhookDelivery[]
 
@@ -99,6 +104,13 @@ model AnalyzeWebhookDelivery {
 
   @@index([analyzeJobId])
   @@map("analyze_webhook_deliveries")
+}
+
+enum AnchorStatus {
+  pending
+  anchored
+  failed
+  skipped
 }
 
 enum ConcordiumPaymentStatus {

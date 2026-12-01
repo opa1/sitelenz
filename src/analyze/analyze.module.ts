@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { QueueModule } from '../queue/queue.module';
 import { ConcordiumModule } from '../concordium/concordium.module';
+import { ReportsModule } from '../proofs/reports.module';
 import { isConcordiumEnabled } from '../config';
 import { CrawlCacheService } from './crawl-cache.service';
 import { AnalyzeWebhookService } from './analyze-webhook.service';
@@ -19,8 +20,9 @@ import { DiscoveryController } from './discovery.controller';
 @Module({
   imports: [
     QueueModule,
-    // Provides the Concordium payment store to BaseAnalyzeController.
-    ...(isConcordiumEnabled() ? [ConcordiumModule] : []),
+    // Provides the Concordium payment store to BaseAnalyzeController, and the
+    // report anchoring to it and to the processors.
+    ...(isConcordiumEnabled() ? [ConcordiumModule, ReportsModule] : []),
   ],
   controllers: [DiscoveryController],
   providers: [
@@ -37,6 +39,8 @@ import { DiscoveryController } from './discovery.controller';
     LightweightFetchService,
     HeavyAnalyzeConcurrencyGate,
     BaseAnalyzeController,
+    // Each endpoint module builds its processor, so it must see these.
+    ...(isConcordiumEnabled() ? [ReportsModule] : []),
   ],
 })
 export class AnalyzeModule {}
