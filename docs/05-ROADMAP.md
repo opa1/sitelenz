@@ -24,6 +24,7 @@ Fri 27 Nov and Tue 1, Fri 4 Dec office hours: bring blockers.
 ## Go-live plan (for the submission)
 1. Mainnet Account A and B with real identity (Concordium ID).
 2. Register on the mainnet registry (docs show `<10082,0>`, but the MCP page calls it an example: confirm with `contract_info`, network mainnet [S10]) with the card hosted at `api.sitelenz.online`.
+   - Decided 1 Dec 2026: the hackathon agent is registered on testnet from `staging.sitelenz.online` (D3). The mainnet registration is a **separate entry** pointing at `api.sitelenz.online`; the testnet entry is not moved or reused.
 3. Price in USDR on mainnet (package default [C24]); keep CCD as an option.
 4. Sponsor float: top up B; alert from `/health`.
    - Price floor: set `CONCORDIUM_MIN_PRICE_USD` to about `0.02` on mainnet, so every payment covers the sponsored transfer fee (about USD 0.014 [C90]). During the hackathon there is no floor and the USD price is the catalog price.

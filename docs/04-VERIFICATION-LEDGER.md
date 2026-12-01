@@ -39,6 +39,9 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | ID | Item | Status | Source |
 |---|---|---|---|
 | C85 | Review before mainnet: `uuid@8.3.2`, pulled in by `@concordium/web-sdk@12.0.3`, has the moderate advisory GHSA-w5hq-g745-h8pq (missing buffer bounds check in v3/v5/v6 when `buf` is passed). It is the only new advisory the Concordium packages add; npm reported no fix on 26 Nov 2026. No import of `uuid` was found in the SDK `lib` files (source maps and minified bundles not searched). | OPEN | S21, https://github.com/advisories/GHSA-w5hq-g745-h8pq |
+| C96 | **Concordium price floor for mainnet** (`CONCORDIUM_MIN_PRICE_USD`; 0 during the hackathon): about **USD 0.02 with batched anchoring**, about **USD 0.035 if every payment is anchored on its own**. A sponsored transfer is 0.0127 EUR (about USD 0.0139) and a per-report anchor about 0.0114 EUR (about USD 0.0125) [C90]. At 394 CCD per USD, USD 0.02 is 1.37 times the transfer fee of 30 Nov 2026 and USD 0.035 is 1.27 times transfer plus anchor. The rate is a fixed setting and fees follow the chain: review both at go-live. Nothing enforces the floor, and batched anchoring is not built. | OPEN | S24, [C90] |
+| C97 | **Six endpoints lose money on every sponsored Concordium payment** at the production prices read on 30 Nov 2026: technology (USD 0.002), security (0.002), seo (0.003), business (0.003), ux-accessibility (0.008) and screenshots (0.01) are all below the transfer fee (about USD 0.0139). performance (0.015) barely covers it, and not once an anchor is added. Measured on staging: a technology payment of 0.788 CCD cost the sponsor 5.731611 CCD. Resolved by the floor in C96, or by accepting the subsidy. | OPEN | S24 |
+| C98 | **No alert on a low sponsor balance.** `/health` reports `sponsorLow`, but nothing in the app acts on it, and it is `null` whenever the 2 s balance lookup times out (seen on staging, 30 Nov 2026). Payments do not depend on the lookup; an empty sponsor account would fail them. Needed before mainnet: external monitoring that treats a lasting `null` as an alarm. | OPEN | S24 |
 
 ## Sources
 
@@ -67,6 +70,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | S21 | Our own P1 checks in this repo and on Concordium testnet, 23 to 28 Nov 2026: `scripts/concordium-smoke.cjs`, `scripts/registerdata-probe.cjs`, `tsc`, Jest, `npm audit --omit=dev` |
 | S22 | Our own P2 live payments on Concordium testnet, 28 Nov 2026: `scripts/concordium-pay-demo.mjs`, server logs, chain reads by transaction hash |
 | S23 | Secret scan of this repository, 29 Nov 2026: `gitleaks git --log-opts=--all --redact`, and a search of every git object for the local key values (values never printed) |
+| S24 | Staging payment of 30 Nov 2026, tx `ea1d08feb68ed2501baf7e7d3fa000e774ee6edbdcfd07e7baf0c61d6b8c0b81` read on chain; production prices from its unpaid 402 responses the same day; Daniel's report of the staging logs |
 
 ## Hackathon
 
