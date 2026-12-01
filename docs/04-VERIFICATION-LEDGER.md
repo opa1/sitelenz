@@ -33,6 +33,8 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C88 | Sponsored transfer timings. Three payments: whole paid request 8.9 s, 7.3 s and 9.4 s as seen by the client (includes the unpaid 402, signing and both round trips), job created 3.4 to 3.5 s after the block's slot time. Server-side paid request (verify, settle with finalization, job creation): 7.6 s (one sample). RegisterData finalized 5.7 s after submit (C83). All well inside the 60 s settlement timeout. | VERIFIED (small sample) | S22 |
 | C89 | A forced finalization timeout answers 202 with a status link; the reconciler then creates exactly one job under the on-chain hash (about 25 s later, on its 30 s schedule), and a restart creates no second one. | VERIFIED live | S22 |
 | C95 | **Secret scan before the first push, 29 Nov 2026** (84 commits, all refs; gitleaks scanned 83, the other is a pure rename): gitleaks 8.30.1 reported one finding, `generic-api-key` at `README.md:5` in commit `1327e23`. **Accepted by Daniel as a false positive:** the line is identical to one in the NestJS starter README (a badge link), matches no local secret, is already public on `main` and is gone from the current file. A search by value for the three Concordium keys (A, B, C; no D key is configured) and the other secrets in `.env` and `.env.buyer` found no match. | VERIFIED (scan); accepted 30 Nov 2026 | S23 |
+| C99 | **SiteLenz is registered on testnet**: token 1597, address `JyP9V3C49yuXdooQF4fSA`, tx `2bd20449334b83bb3ed2054ff08ab2ada6b66103aa6a9962cf5d31965f2b0a9f`. `register` set the agent wallet to the owner, so no `setAgentWallet` is needed. With the pre-mint card, `verify_agent_card` matched and `check_badge` was invalid only on `tokenAddress`. | VERIFIED (1 Dec 2026) | S25 |
+| C100 | **`Transaction.getAccountTransactionHash` (web SDK 12.0.3) is wrong for ordinary (V0) transactions too**, extending C86: it leaves out the block item kind byte. The chain's hash is SHA-256 of `serializeBlockItem`, whose first byte is that kind. Seen on the registration (computed `b2471b26...`, chain `2bd20449...`) and reproduced by re-signing the same transaction offline. The app is unaffected: it uses the node's returned hash or C87's. | VERIFIED (1 Dec 2026) | S25 |
 
 ## Go-live items
 
@@ -71,6 +73,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | S22 | Our own P2 live payments on Concordium testnet, 28 Nov 2026: `scripts/concordium-pay-demo.mjs`, server logs, chain reads by transaction hash |
 | S23 | Secret scan of this repository, 29 Nov 2026: `gitleaks git --log-opts=--all --redact`, and a search of every git object for the local key values (values never printed) |
 | S24 | Staging payment of 30 Nov 2026, tx `ea1d08feb68ed2501baf7e7d3fa000e774ee6edbdcfd07e7baf0c61d6b8c0b81` read on chain; production prices from its unpaid 402 responses the same day; Daniel's report of the staging logs |
+| S25 | Our registration on testnet, 1 Dec 2026: `scripts/registry-submit.mjs`, chain reads by hash, and the registry's `agent_of`, `get_agent_wallet`, `verify_agent_card` and `check_badge` |
 
 ## Hackathon
 
@@ -139,7 +142,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C43 | Verification hashes the **raw response body** of `agent_uri` and compares it with `metadata_hash`. No canonicalization. So the card must be served byte-for-byte identical to the hashed file. | VERIFIED | S8, S9 |
 | C44 | Any card change requires `build_set_agent_uri` with the new hash, signed and submitted. | VERIFIED | S8, S9 |
 | C45 | Native registration: `build_agent_card` > host the exact bytes > `build_register` (`agent_uri`, `metadata_hash_hex`, sender) > sign and submit > `verify_agent_card(token_id)` returns `match: true`. | VERIFIED | S9 |
-| C46 | `build_register` returns `{ hex, schema_json }`; the caller signs and submits. The exact submission call (contract update to the registry entrypoint) is not documented on that page. | PARTIAL | S10. Workaround: read the tool's `tools/list` schema and `contract_info`; third-party repos (S17, countersign) do this with the web SDK. |
+| C46 | `build_register` returns the receive name, parameter and a suggested energy; the caller signs and submits an ordinary contract update to `CIS-8004.register` on `<12802,0>`. `scripts/registry-submit.mjs` does it with the web SDK. | VERIFIED (1 Dec 2026, C99) | S10, S25 |
 | C47 | Hosted MCP: `https://agent-registry-mcp.concordium.com/mcp`, JSON-RPC, no auth, per-IP rate limits (429 + Retry-After). | VERIFIED | S10 |
 | C48 | Hosted MCP defaults to mainnet; tools take a network argument (`testnet`). | VERIFIED | S16 (live), S10 (`contract_info` with testnet) |
 | C49 | Testnet registry `<12802,0>`, CIS-8 `<12801,0>`. | VERIFIED | S16 (live), S17 |
@@ -149,7 +152,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C53 | `agentWallet` is a reserved metadata key set via `build_set_agent_wallet`, with proof via `set_agent_wallet_canonical_bytes`. Transfers clear it. | VERIFIED | S9, S10 |
 | C54 | Discovery tools (`search_agents`, `list_agents`) need the Indexer; lookup by domain is not native. | VERIFIED | S10 |
 | C55 | `check_account_badges` exists (badges owned by an account). | VERIFIED (name and purpose only) | S10. Parameters: read from `tools/list`. |
-| C56 | Registration cost on testnet. | UNVERIFIED | Paid in test CCD from Account A; measure it. |
+| C56 | Registration cost on testnet: 20.703323 CCD (2459 energy) for one `register` with a URI and a hash. The suggested limit of 30000 energy is far more than needed. | VERIFIED (1 Dec 2026) | S25 |
 
 ## Chain features
 

@@ -1,0 +1,17 @@
+{
+  "network": "testnet",
+  "step": "register",
+  "sender": "3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht",
+  "nonce": "2",
+  "agentUri": "https://staging.sitelenz.online/.well-known/agent-card.json",
+  "metadataHash": "64f5097a02ef1d4d3182bff7f2a2517f692442b7f184efa669271392c0cf1797",
+  "submittedAt": "2026-12-01T16:00:56.226Z",
+  "blockHash": "0f182d3a5317521fce09b2f357f8b6e9d16327b94a6e95ce85903cb375c1105b",
+  "energy": "2459",
+  "feeMicroCcd": "20703323",
+  "outcome": "update",
+  "txHash": "2bd20449334b83bb3ed2054ff08ab2ada6b66103aa6a9962cf5d31965f2b0a9f",
+  "computedHash": "b2471b2610bc1aa1b1a8687f64637d48d237a6ce8ab42b43400fb479e94d6dec",
+  "tokenId": 1597,
+  "tokenAddress": "JyP9V3C49yuXdooQF4fSA"
+}
