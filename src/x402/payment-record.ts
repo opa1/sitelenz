@@ -5,6 +5,8 @@ export interface PaymentRecord {
   paymentNetwork: string;
   payerAccount: string | null;
   paymentTxHash: string | null;
+  /** Concordium payments only: the provider's name, or 'unknown'. */
+  payerIdentityProvider?: string;
 }
 
 // X402Guard stashes this after a successful settlement; the route handler

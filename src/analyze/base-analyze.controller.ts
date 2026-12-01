@@ -11,6 +11,7 @@ import { generateAnalyzeJobId } from '../common/utils/id';
 import { getValidatedNormalizedUrl } from '../x402/validated-url';
 import { getPaymentRecord } from '../x402/payment-record';
 import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
+import { buildReport } from './report';
 import {
   ANALYZE_AI_SUMMARY_JOB_NAME,
   ANALYZE_AI_SUMMARY_QUEUE,
@@ -54,6 +55,7 @@ export interface PaidJobParams {
   endpoint: string;
   url: string;
   webhookUrl: string | null;
+  payerIdentityProvider?: string | null;
 }
 
 export type AnalyzeResultOutcome =
@@ -178,6 +180,7 @@ export class BaseAnalyzeController {
         txHash: payment.paymentTxHash,
         network: payment.paymentNetwork,
         payer: payment.payerAccount,
+        payerIdentityProvider: payment.payerIdentityProvider,
         endpoint: params.endpoint,
         url: normalizedUrl,
         webhookUrl: params.webhookUrl ?? null,
@@ -213,6 +216,9 @@ export class BaseAnalyzeController {
       paymentNetwork: params.network,
       payerAccount: params.payer,
       paymentTxHash: params.txHash,
+      ...(params.payerIdentityProvider
+        ? { payerIdentityProvider: params.payerIdentityProvider }
+        : {}),
     });
     // BullMQ ignores a jobId it already holds. A job past 'queued' has been
     // picked up, so it must not be added again.
@@ -275,7 +281,13 @@ export class BaseAnalyzeController {
       };
     }
 
-    return { ready: true, result: job.result as Record<string, unknown> };
+    // With the flag off the stored result goes out as it is.
+    return {
+      ready: true,
+      result: this.concordiumPayments
+        ? buildReport(job)
+        : (job.result as Record<string, unknown>),
+    };
   }
 
   async retryJob(id: string): Promise<RetryAnalyzeJobResponseDto> {

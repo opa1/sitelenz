@@ -30,6 +30,10 @@ const DEFAULT_FINALIZATION_TIMEOUT_MS = 60_000;
  *  - `getConsensusStatus()`                                   grpc/GRPCClient.d.ts:102
  *  - `getAccountInfo(AccountAddress)` -> `accountAmount`      grpc/GRPCClient.d.ts:84
  *  - `getNextAccountNonce(AccountAddress)`                    grpc/GRPCClient.d.ts:56
+ *  - `AccountInfo.accountCredentials[0].value.contents.ipIdentity`
+ *      types.d.ts:993, :955 (Versioned, :101), :714
+ *  - `getIdentityProviders()` -> `ipIdentity`, `ipDescription.name`
+ *      GRPCClient.d.ts:374, types.d.ts:1042
  *  - `Transaction.registerData({ data: DataBlob })`           transactions/Transaction/builder.d.ts:286
  *      `.addMetadata({ sender, nonce, expiry }).build()`      builder.d.ts:42, :157
  *  - `Transaction.signAndFinalize(signable, signer)`          transactions/Transaction/finalized.d.ts:23
@@ -71,6 +75,34 @@ export class ConcordiumClientAdapter {
       sdk.AccountAddress.fromBase58(address),
     );
     return info.accountAmount.microCcdAmount;
+  }
+
+  /**
+   * The identity provider id of the account's first credential (index 0, which
+   * every account has). Only the id is read: never the credential's attributes.
+   */
+  async getAccountIdentityProviderId(
+    address: string,
+  ): Promise<number | undefined> {
+    const sdk = await this.sdk();
+    const client = await this.client();
+    const info = await client.getAccountInfo(
+      sdk.AccountAddress.fromBase58(address),
+    );
+    // `value` and `contents` can be unknown to an older SDK.
+    const credential = info.accountCredentials[0]?.value as
+      { contents?: { ipIdentity?: number } } | null | undefined;
+    return credential?.contents?.ipIdentity;
+  }
+
+  /** Names of the identity providers registered on chain, by id. */
+  async getIdentityProviderNames(): Promise<Map<number, string>> {
+    const client = await this.client();
+    const names = new Map<number, string>();
+    for await (const provider of client.getIdentityProviders()) {
+      names.set(provider.ipIdentity, provider.ipDescription.name);
+    }
+    return names;
   }
 
   /**

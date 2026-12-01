@@ -29,6 +29,7 @@ const payment = (
   analyzeJobId: null,
   failureReason: null,
   statusTokenHash: null,
+  payerIdentityProvider: null,
   lastCheckedAt: null,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -79,6 +80,7 @@ describe('ConcordiumReconcilerService', () => {
       endpoint: 'technology',
       url: 'https://example.com/',
       webhookUrl: 'https://hook.example.com/',
+      payerIdentityProvider: null,
     });
     expect(store.markFailed).not.toHaveBeenCalled();
   });

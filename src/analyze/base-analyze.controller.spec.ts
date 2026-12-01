@@ -147,6 +147,55 @@ describe('BaseAnalyzeController.createPaidJob', () => {
     expect(store.markCompleted).not.toHaveBeenCalled();
   });
 
+  it('stores the payer identity provider with the job', async () => {
+    const { controller, store } = paid();
+    await controller.createPaidJob({
+      ...params,
+      payerIdentityProvider: 'Test IP',
+    });
+    expect(store.createJobOnce).toHaveBeenCalledWith(
+      'tx1',
+      expect.objectContaining({ payerIdentityProvider: 'Test IP' }),
+    );
+  });
+
+  it.each([
+    ['on', true],
+    ['off', false],
+  ])(
+    'shows the payer identity in the result only with the flag %s',
+    async (_label, enabled) => {
+      const job = {
+        status: 'completed',
+        result: { technologies: [] },
+        paymentNetwork: 'ccd:test',
+        payerIdentityProvider: 'Test IP',
+      };
+      const queue = {} as Queue<AnalyzeJobData>;
+      const controller = new BaseAnalyzeController(
+        {
+          analyzeJob: { findUnique: () => Promise.resolve(job) },
+        } as unknown as PrismaService,
+        {} as UrlValidatorService,
+        queue,
+        queue,
+        queue,
+        queue,
+        queue,
+        queue,
+        queue,
+        queue,
+        queue,
+        queue,
+        enabled ? ({} as ConcordiumPaymentStore) : undefined,
+      );
+      const outcome = await controller.getResult('job1');
+      expect(outcome).toMatchObject({ ready: true });
+      const { result } = outcome as { result: Record<string, unknown> };
+      expect('payerIdentity' in result).toBe(enabled);
+    },
+  );
+
   it('routes a paid Concordium request through the same method', async () => {
     const { controller, store } = paid();
     const req = {} as FastifyRequest;

@@ -106,6 +106,7 @@ export class ConcordiumReconcilerService
       txHash: payment.txHash,
       network: payment.network,
       payer: payment.payer,
+      payerIdentityProvider: payment.payerIdentityProvider,
       endpoint: payment.endpoint,
       url: payment.url,
       webhookUrl: payment.webhookUrl,

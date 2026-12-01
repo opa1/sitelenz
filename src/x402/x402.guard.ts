@@ -17,6 +17,10 @@ import type {
   PaymentRequirements,
 } from '@x402/core/types';
 import { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
+import {
+  PayerIdentityService,
+  UNKNOWN_IDENTITY_PROVIDER,
+} from '../concordium/payer-identity.service';
 import { runWithSubmissionListener } from '../concordium/submission-context';
 import { createStatusToken } from '../concordium/status-token';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
@@ -75,6 +79,7 @@ export class X402Guard implements CanActivate {
     private readonly urlValidator: UrlValidatorService,
     // Provided only when CONCORDIUM_ENABLED=true.
     @Optional() private readonly concordiumPayments?: ConcordiumPaymentStore,
+    @Optional() private readonly payerIdentity?: PayerIdentityService,
   ) {
     // Fail the boot, not a paid request, if the store was not injected.
     if (appConfigService.concordiumEnabled && !concordiumPayments) {
@@ -251,7 +256,9 @@ export class X402Guard implements CanActivate {
     // payment is known to be good and before any money moves.
     await this.assertRequestCanBeServed(request);
 
-    this.callerPolicyHookBeforeSettle(verifyResult.payer);
+    const payerIdentityProvider = isConcordiumPayment
+      ? await this.callerPolicyHookBeforeSettle(verifyResult.payer)
+      : undefined;
 
     // For Concordium, the transaction is persisted before it is submitted, so
     // an unconfirmed settlement is finished later by the reconciler.
@@ -274,6 +281,7 @@ export class X402Guard implements CanActivate {
               payload: paymentPayload,
               payer: verifyResult.payer,
               statusTokenHash: statusToken.hash,
+              payerIdentityProvider,
             });
             recordedTx = txHash;
             ownsRecord ||= outcome === 'created';
@@ -310,6 +318,7 @@ export class X402Guard implements CanActivate {
         paymentNetwork: matched.network,
         payerAccount: settleResult.payer ?? verifyResult.payer ?? null,
         paymentTxHash: recordedTx ?? (settleResult.transaction || null),
+        ...(payerIdentityProvider ? { payerIdentityProvider } : {}),
       });
     }
 
@@ -347,11 +356,24 @@ export class X402Guard implements CanActivate {
   }
 
   /**
-   * NO-OP. The place for a caller policy (identity tiers, per-payer limits)
-   * between verify and settle: anything that refuses a caller must do it here,
-   * before money moves. F5/P6 is cut, so only the payer is recorded.
+   * The place for a caller policy between verify and settle: anything that
+   * refuses a caller must do it here, before money moves. Nothing refuses
+   * today. It reads which identity provider is behind a Concordium payer (F5,
+   * slim): bounded in time, and 'unknown' on any failure, so it never blocks or
+   * fails a payment.
    */
-  private callerPolicyHookBeforeSettle(_payer: string | undefined): void {}
+  private async callerPolicyHookBeforeSettle(
+    payer: string | undefined,
+  ): Promise<string> {
+    try {
+      return (
+        (await this.payerIdentity?.identityProviderOf(payer)) ??
+        UNKNOWN_IDENTITY_PROVIDER
+      );
+    } catch {
+      return UNKNOWN_IDENTITY_PROVIDER;
+    }
+  }
 
   /** Persists a Concordium payment just before its transaction is sent. */
   private async recordPayment(
@@ -363,6 +385,7 @@ export class X402Guard implements CanActivate {
       payload: PaymentPayload;
       payer: string | undefined;
       statusTokenHash: string;
+      payerIdentityProvider: string | undefined;
     },
   ): Promise<'created' | 'exists'> {
     const store = this.concordiumPayments;
@@ -388,6 +411,7 @@ export class X402Guard implements CanActivate {
         offer: { ...payment.requirements },
         expiresAt: new Date(expiry * 1000),
         statusTokenHash: payment.statusTokenHash,
+        payerIdentityProvider: payment.payerIdentityProvider,
       });
     } catch (error) {
       this.logger.error(

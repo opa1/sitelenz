@@ -75,6 +75,8 @@ model AnalyzeJob {
   paymentNetwork      String?
   payerAccount        String?
   paymentTxHash       String?
+  // Concordium payments only: the payer's identity provider, or 'unknown'.
+  payerIdentityProvider String?
 
   webhookDeliveries AnalyzeWebhookDelivery[]
 
@@ -125,6 +127,7 @@ model ConcordiumPayment {
   failureReason String?
   // SHA-256 of the secret returned in the 202 answer; the token is not stored.
   statusTokenHash String?
+  payerIdentityProvider String?
   lastCheckedAt DateTime?
   createdAt     DateTime                @default(now())
   updatedAt     DateTime                @updatedAt

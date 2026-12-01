@@ -3,6 +3,7 @@ import { ConcordiumClientAdapter } from './concordium-client.adapter';
 import { ConcordiumHealthService } from './concordium-health.service';
 import { ConcordiumPaymentStore } from './concordium-payment.store';
 import { FacilitatorAdapter } from './facilitator.adapter';
+import { PayerIdentityService } from './payer-identity.service';
 import { RegistryService } from './registry.service';
 
 /**
@@ -18,6 +19,7 @@ import { RegistryService } from './registry.service';
     FacilitatorAdapter,
     RegistryService,
     ConcordiumHealthService,
+    PayerIdentityService,
   ],
   exports: [
     ConcordiumPaymentStore,
@@ -25,6 +27,7 @@ import { RegistryService } from './registry.service';
     FacilitatorAdapter,
     RegistryService,
     ConcordiumHealthService,
+    PayerIdentityService,
   ],
 })
 export class ConcordiumModule {}

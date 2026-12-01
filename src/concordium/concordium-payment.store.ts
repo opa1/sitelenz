@@ -17,6 +17,7 @@ export type NewConcordiumPayment = Pick<
   | 'url'
   | 'webhookUrl'
   | 'expiresAt'
+  | 'payerIdentityProvider'
 > & { offer: PaymentRequirements; statusTokenHash: string };
 
 /** Persistence of Concordium settlements, keyed by transaction hash. */

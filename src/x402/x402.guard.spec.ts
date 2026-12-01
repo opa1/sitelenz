@@ -13,6 +13,7 @@ import type { UrlValidatorService } from '../common/utils/url-validator.service'
 import type { FacilitatorAdapter } from '../concordium/facilitator.adapter';
 import type { ConcordiumPaymentStore } from '../concordium/concordium-payment.store';
 import { announceSubmission } from '../concordium/submission-context';
+import type { PayerIdentityService } from '../concordium/payer-identity.service';
 import { hashStatusToken } from '../concordium/status-token';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
 import { getPaymentRecord } from './payment-record';
@@ -205,14 +206,20 @@ async function build(
       ),
     ),
   } as unknown as UrlValidatorService;
+  const identity = {
+    identityProviderOf: jest.fn((_account?: string) =>
+      Promise.resolve('Test IP'),
+    ),
+  };
   const guard = new X402Guard(
     resourceServer,
     config,
     { getAllAndOverride: () => 'technology' } as unknown as Reflector,
     urlValidator,
     enabled ? (store as unknown as ConcordiumPaymentStore) : undefined,
+    enabled ? (identity as unknown as PayerIdentityService) : undefined,
   );
-  return { guard, concordium: concordium.client, store };
+  return { guard, concordium: concordium.client, store, identity };
 }
 
 function call(
@@ -336,6 +343,7 @@ describe('X402Guard with Concordium', () => {
         paymentNetwork: CCD,
         payerAccount: 'ccd-payer',
         paymentTxHash: 'ccd-tx',
+        payerIdentityProvider: 'Test IP',
       });
     });
 
@@ -521,6 +529,63 @@ describe('X402Guard with Concordium', () => {
     });
   });
 
+  describe('payer identity', () => {
+    const paying = async (option: number) => {
+      const built = await build(true);
+      const { accepts } = await challenge(built.guard);
+      return { ...built, header: paymentFor(accepts[option]) };
+    };
+
+    it('is read after verify and before settle', async () => {
+      const { guard, concordium, identity, header } = await paying(1);
+      await call(guard, header).result;
+
+      expect(identity.identityProviderOf).toHaveBeenCalledWith('ccd-payer');
+      const [read] = identity.identityProviderOf.mock.invocationCallOrder;
+      expect(concordium.verify.mock.invocationCallOrder[0]).toBeLessThan(read);
+      expect(read).toBeLessThan(concordium.settle.mock.invocationCallOrder[0]);
+    });
+
+    it('never blocks a payment: a failing lookup records unknown', async () => {
+      const { guard, concordium, identity, store, header } = await paying(1);
+      identity.identityProviderOf.mockRejectedValue(new Error('node down'));
+      const { result, request } = call(guard, header);
+
+      await expect(result).resolves.toBe(true);
+      expect(concordium.settle).toHaveBeenCalledTimes(1);
+      expect(store.record).toHaveBeenCalledWith(
+        expect.objectContaining({ payerIdentityProvider: 'unknown' }),
+      );
+      expect(getPaymentRecord(request)).toMatchObject({
+        payerIdentityProvider: 'unknown',
+      });
+    });
+
+    it('is not read for an Algorand payment', async () => {
+      const { guard, identity, header } = await paying(0);
+      await call(guard, header).result;
+      expect(identity.identityProviderOf).not.toHaveBeenCalled();
+    });
+
+    it('is not read for a payment that fails verification', async () => {
+      const { guard, concordium, identity, header } = await paying(1);
+      concordium.verify.mockResolvedValue({
+        isValid: false,
+        invalidReason: 'amount_mismatch',
+      });
+      await expect(call(guard, header).result).rejects.toBeDefined();
+      expect(identity.identityProviderOf).not.toHaveBeenCalled();
+    });
+
+    it('is not read for a request that will be refused', async () => {
+      const { guard, identity, header } = await paying(1);
+      await expect(
+        call(guard, header, 'POST', {}).result,
+      ).rejects.toBeDefined();
+      expect(identity.identityProviderOf).not.toHaveBeenCalled();
+    });
+  });
+
   describe('recording and unconfirmed settlements', () => {
     const pay = async () => {
       const built = await build(true);
@@ -561,6 +626,7 @@ describe('X402Guard with Concordium', () => {
         offer: accepts[1],
         expiresAt: new Date(2_000_000_000_000),
         statusTokenHash: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
+        payerIdentityProvider: 'Test IP',
       });
     });
 
