@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 /**
- * Registers the committed agent card in the Concordium TESTNET Agent Registry
- * (CIS-8004), signed by Account A.
+ * Writes to the Concordium TESTNET Agent Registry (CIS-8004), signed by
+ * Account A:
+ *
+ *   register   registers the first committed card (done once, 1 Dec 2026)
+ *   set-uri    points the registered agent at the version 2 card, setting its
+ *              URI and hash in one transaction
  *
  * Without --send it only checks and dry-runs: nothing is submitted. Every check
  * runs again with --send, and any failure refuses to send. It submits at most
- * once, never retries, and never prints the key.
+ * once per command, never retries, and never prints the key.
  *
- *   node --env-file=.env scripts/registry-submit.mjs register
- *   node --env-file=.env scripts/registry-submit.mjs register --send
+ *   node --env-file=.env scripts/registry-submit.mjs set-uri
+ *   node --env-file=.env scripts/registry-submit.mjs set-uri --send
  *
  * Reads CONCORDIUM_SITELENZ_ACCOUNT and CONCORDIUM_SITELENZ_KEY. The node, the
- * contract, the owner and the card URL are fixed below on purpose.
+ * contract, the owner and the card URLs are fixed below on purpose.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -39,26 +43,41 @@ const NODE_HOST = 'grpc.testnet.concordium.com';
 const NODE_PORT = 20000;
 const TESTNET_GENESIS =
   '4221332d34e1694168c2a0c0b3fd0f273809612cb13d000d5c2e00e85f50f796';
+const CAIP2 = 'ccd:4221332d34e1694168c2a0c0b3fd0f27';
 const MCP_URL = 'https://agent-registry-mcp.concordium.com/mcp';
 const OWNER = '3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht';
-const AGENT_URI = 'https://staging.sitelenz.online/.well-known/agent-card.json';
+const ORIGIN = 'https://staging.sitelenz.online';
+const CARDS = {
+  v1: {
+    uri: `${ORIGIN}/.well-known/agent-card.json`,
+    path: 'agent-card/sitelenz.agent-card.json',
+  },
+  v2: {
+    uri: `${ORIGIN}/.well-known/agent-card.v2.json`,
+    path: 'agent-card/sitelenz.agent-card.v2.json',
+  },
+};
 const CONTRACT = { index: 12802, subindex: 0 };
 const CONTRACT_NAME = 'CIS-8004';
-const RECEIVE_NAME = `${CONTRACT_NAME}.register`;
-/** The dry run used 2151; unused energy is not charged. */
+/** Dry runs used 2151 (register) and about 1631 (set-uri). */
 const MAX_EXECUTION_ENERGY = 6000n;
 const EXPIRY_MINUTES = 5;
 const FINALIZATION_TIMEOUT_MS = 120_000;
 
 const file = (path) => new URL(`../${path}`, import.meta.url);
 /** Written before sending, so a second --send is refused. */
-const RECORD = file('agent-card/registration.json');
+const RECORDS = {
+  register: 'agent-card/registration.json',
+  'set-uri': 'agent-card/set-uri.json',
+};
 
 const key = process.env.CONCORDIUM_SITELENZ_KEY;
 const redact = (text) =>
   key ? String(text).split(key).join('[redacted]') : String(text);
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const ccd = (micro) => `${(Number(micro) / 1e6).toFixed(6)} CCD`;
+const json = (value) =>
+  JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? String(v) : v), 2);
 
 class Refusal extends Error {}
 function require_(condition, passed, refused = passed) {
@@ -103,43 +122,46 @@ async function mcp(name, args) {
   return JSON.parse(content);
 }
 
-/**
- * The register parameter, built here rather than taken from the registry:
- * Some(agent_uri), Some(metadata_hash), no external reference, no metadata.
- */
-function registerParameter(uri, hashHex) {
-  const u32 = (n) => {
-    const b = Buffer.alloc(4);
-    b.writeUInt32LE(n);
-    return b;
-  };
-  const some = Buffer.from([1]);
-  const bytes = Buffer.from(uri, 'utf8');
-  return Buffer.concat([
-    some,
-    u32(bytes.length),
-    bytes,
-    some,
-    Buffer.from(hashHex, 'hex'),
+// --- parameters, built here rather than taken from the registry --------------
+const u32 = (n) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n);
+  return b;
+};
+const some = (bytes) => Buffer.concat([Buffer.from([1]), bytes]);
+const someString = (text) => {
+  const bytes = Buffer.from(text, 'utf8');
+  return some(Buffer.concat([u32(bytes.length), bytes]));
+};
+const someHash = (hex) => some(Buffer.from(hex, 'hex'));
+
+/** Some(agent_uri), Some(metadata_hash), no external reference, no metadata. */
+const registerParameter = (uri, hash) =>
+  Buffer.concat([
+    someString(uri),
+    someHash(hash),
     Buffer.from([0]),
     u32(0),
   ]).toString('hex');
-}
 
-async function main() {
-  const args = process.argv.slice(2);
-  const send = args.includes('--send');
-  if (
-    args[0] !== 'register' ||
-    args.slice(1).some((a) => a !== '--send') ||
-    args.length > 2
-  ) {
-    throw new Refusal('usage: registry-submit.mjs register [--send]');
-  }
-  console.log(send ? 'MODE: SEND' : 'MODE: dry run (nothing will be sent)');
-  console.log('\nchecks');
+/** CIS-2 TokenIdU64 (length 8, little endian), Some(uri), Some(hash). */
+const setUriParameter = (tokenId, uri, hash) => {
+  const id = Buffer.alloc(9);
+  id.writeUInt8(8);
+  id.writeBigUInt64LE(BigInt(tokenId), 1);
+  return Buffer.concat([id, someString(uri), someHash(hash)]).toString('hex');
+};
 
-  // --- testnet only ----------------------------------------------------------
+/**
+ * The hash the chain uses: SHA-256 of the whole block item, kind byte included.
+ * Do NOT use the SDK's getAccountTransactionHash: it leaves that byte out and
+ * gives a hash the chain does not know (seen on the registration, 1 Dec 2026).
+ */
+const transactionHash = (signed) =>
+  sha256(Buffer.from(Transaction.serializeBlockItem(signed)));
+
+// --- shared checks -----------------------------------------------------------
+async function connect() {
   const client = new ConcordiumGRPCNodeClient(
     NODE_HOST,
     NODE_PORT,
@@ -152,8 +174,10 @@ async function main() {
     `node ${NODE_HOST} is Concordium testnet`,
     `node ${NODE_HOST} is NOT Concordium testnet (genesis ${genesis})`,
   );
+  return client;
+}
 
-  // --- the key belongs to A --------------------------------------------------
+async function ownerAccount(client) {
   require_(
     process.env.CONCORDIUM_SITELENZ_ACCOUNT === OWNER,
     `configured account is Account A (${OWNER})`,
@@ -177,43 +201,42 @@ async function main() {
     'the key belongs to A (offline message signature verified)',
     'the key does NOT belong to A',
   );
+  return { sender, account, signer };
+}
 
-  // --- A owns no agent yet ---------------------------------------------------
-  const owned = await mcp('check_account_badges', { owner_account: OWNER });
+function notSubmittedYet(command) {
   require_(
-    owned.network === 'testnet' &&
-      owned.account === OWNER &&
-      owned.agent_count === 0 &&
-      Array.isArray(owned.agents) &&
-      owned.agents.length === 0,
-    'A owns no registered agent (registry indexer)',
-    `A already owns an agent, or the answer was unexpected: agent_count=${owned.agent_count}`,
+    !existsSync(file(RECORDS[command])),
+    `no earlier ${command} submission recorded`,
+    `${RECORDS[command]} exists: ${command} was already submitted. Check its hash on chain.`,
   );
-  require_(
-    !existsSync(RECORD),
-    'no earlier submission recorded',
-    'agent-card/registration.json exists: a registration was already submitted. Check its hash on chain.',
-  );
+}
 
-  // --- nothing pending -------------------------------------------------------
+async function nothingPending(client, { sender, account }) {
   const next = await client.getNextAccountNonce(sender);
   require_(
     next.allFinal && next.nonce.value === account.accountNonce.value,
     `nothing pending for A (next nonce ${next.nonce.value})`,
     `A has a pending transaction (next ${next.nonce.value}, finalized ${account.accountNonce.value})`,
   );
+  return next.nonce;
+}
 
-  // --- the card, committed and live ------------------------------------------
-  const bytes = readFileSync(file('agent-card/sitelenz.agent-card.json'));
-  const hash = sha256(bytes);
+/** The committed card, checked for its own URL and owner. */
+function committedCard({ uri, path }) {
+  const bytes = readFileSync(file(path));
   const card = JSON.parse(bytes.toString('utf8'));
   const badge = card.capabilities?.extensions?.[0]?.params;
   require_(
-    card.url === AGENT_URI && badge?.owner?.account?.endsWith(`:${OWNER}`),
-    'committed card names the staging URL and A as owner',
-    'the committed card has another URL or owner',
+    card.url === uri && badge?.owner?.account?.endsWith(`:${OWNER}`),
+    `${path} names ${uri} and A as owner`,
+    `${path} has another URL or owner`,
   );
-  const live = await fetch(AGENT_URI, {
+  return { bytes, badge, hash: sha256(bytes) };
+}
+
+async function liveCard(uri, expectedHash, what) {
+  const live = await fetch(uri, {
     redirect: 'error',
     headers: { 'accept-encoding': 'gzip, br, zstd' },
     signal: AbortSignal.timeout(20_000),
@@ -222,12 +245,13 @@ async function main() {
   require_(
     live.status === 200 &&
       !live.headers.get('content-encoding') &&
-      sha256(served) === hash,
-    `live card is the committed file (${served.length} bytes, sha256 ${hash})`,
-    `live card differs: HTTP ${live.status}, encoding ${live.headers.get('content-encoding')}, sha256 ${sha256(served)}, expected ${hash}`,
+      sha256(served) === expectedHash,
+    `${what} (${served.length} bytes, sha256 ${expectedHash})`,
+    `${what}: NO. ${uri} answered HTTP ${live.status}, encoding ${live.headers.get('content-encoding')}, sha256 ${sha256(served)}, expected ${expectedHash}`,
   );
+}
 
-  // --- the contract and the parameter ----------------------------------------
+async function contract(client) {
   const address = ContractAddress.create(CONTRACT.index, CONTRACT.subindex);
   const instance = await client.getInstanceInfo(address);
   const expectedModule = JSON.parse(
@@ -242,52 +266,188 @@ async function main() {
     `contract <${CONTRACT.index},0> is ${CONTRACT_NAME}, module as recorded`,
     `contract <${CONTRACT.index},0> changed: module ${moduleRef}`,
   );
+  return address;
+}
 
-  const parameterHex = registerParameter(AGENT_URI, hash);
-  const built = await mcp('build_register', {
-    sender: OWNER,
-    agent_uri: AGENT_URI,
-    metadata_hash_hex: hash,
-  });
+// --- the two commands: their checks, and the call each one makes -------------
+async function register(client) {
+  const owner = await ownerAccount(client);
+
+  const owned = await mcp('check_account_badges', { owner_account: OWNER });
+  require_(
+    owned.network === 'testnet' &&
+      owned.account === OWNER &&
+      owned.agent_count === 0 &&
+      Array.isArray(owned.agents) &&
+      owned.agents.length === 0,
+    'A owns no registered agent (registry indexer)',
+    `A already owns an agent, or the answer was unexpected: agent_count=${owned.agent_count}`,
+  );
+  notSubmittedYet('register');
+  const nonce = await nothingPending(client, owner);
+
+  const card = committedCard(CARDS.v1);
+  await liveCard(CARDS.v1.uri, card.hash, 'live card is the committed file');
+  const address = await contract(client);
+
+  return {
+    owner,
+    nonce,
+    address,
+    method: `${CONTRACT_NAME}.register`,
+    parameterHex: registerParameter(CARDS.v1.uri, card.hash),
+    tool: 'build_register',
+    toolArgs: { agent_uri: CARDS.v1.uri, metadata_hash_hex: card.hash },
+    summary: [
+      ['agent URI', CARDS.v1.uri],
+      ['metadata hash', card.hash],
+      ['external ref', 'none'],
+      ['extra metadata', 'none'],
+    ],
+    after: async () => {
+      const now = await mcp('check_account_badges', { owner_account: OWNER });
+      console.log(`agents owned by A now: ${json(now.agents)}`);
+    },
+  };
+}
+
+async function setUri(client) {
+  const owner = await ownerAccount(client);
+
+  require_(
+    existsSync(file(RECORDS.register)),
+    'a registration is recorded',
+    `${RECORDS.register} is missing: nothing is registered`,
+  );
+  const registration = JSON.parse(readFileSync(file(RECORDS.register), 'utf8'));
+  const tokenId = String(registration.tokenId);
+  const old = sha256(readFileSync(file(CARDS.v1.path)));
+  const agent = await mcp('agent_of', { token_id: tokenId });
+  require_(
+    agent.network === 'testnet' &&
+      agent.owner_account === OWNER &&
+      agent.status === 'Active' &&
+      agent.token_address === registration.tokenAddress,
+    `token ${tokenId} (${agent.token_address}) is Active and owned by A`,
+    `token ${tokenId} is not an Active agent of A with the recorded address: ${json(agent)}`,
+  );
+  require_(
+    agent.agent_uri === CARDS.v1.uri && agent.metadata_hash_hex === old,
+    'the chain still points at the first card',
+    `the chain does not point at the first card (already updated?): ${agent.agent_uri} ${agent.metadata_hash_hex}`,
+  );
+  notSubmittedYet('set-uri');
+  const nonce = await nothingPending(client, owner);
+
+  const card = committedCard(CARDS.v2);
+  const expectedToken = `${CAIP2}/cis-2:${registration.tokenAddress}`;
+  require_(
+    card.badge.tokenAddress === expectedToken,
+    `the new card's badge names ${expectedToken}`,
+    `the new card's badge names ${card.badge.tokenAddress}, not ${expectedToken}`,
+  );
+  await liveCard(
+    CARDS.v2.uri,
+    card.hash,
+    'the new card is live, byte for byte',
+  );
+  // Switching the first URL early would break verification until set-uri.
+  await liveCard(
+    CARDS.v1.uri,
+    old,
+    'the URL on chain still serves the card the chain expects',
+  );
+  const address = await contract(client);
+
+  return {
+    owner,
+    nonce,
+    address,
+    method: `${CONTRACT_NAME}.setAgentURI`,
+    parameterHex: setUriParameter(tokenId, CARDS.v2.uri, card.hash),
+    tool: 'build_set_agent_uri',
+    toolArgs: {
+      token_id: tokenId,
+      agent_uri: CARDS.v2.uri,
+      metadata_hash_hex: card.hash,
+    },
+    summary: [
+      ['token id', tokenId],
+      ['old agent URI', CARDS.v1.uri],
+      ['new agent URI', CARDS.v2.uri],
+      ['old hash', old],
+      ['new hash', card.hash],
+    ],
+    after: async () => {
+      const verified = await mcp('verify_agent_card', { token_id: tokenId });
+      console.log(
+        `verify_agent_card match: ${verified.match} (${verified.on_chain_uri})`,
+      );
+      const badge = await mcp('check_badge', {
+        id: registration.tokenAddress,
+      });
+      console.log(`check_badge badge_valid: ${badge.badge_valid}`);
+      console.log(`issues: ${json(badge.issues)}`);
+    },
+  };
+}
+
+// --- dry run, then send once -------------------------------------------------
+async function main() {
+  const args = process.argv.slice(2);
+  const [command, flag] = args;
+  const commands = { register, 'set-uri': setUri };
+  if (
+    !Object.hasOwn(commands, command ?? '') ||
+    args.length > 2 ||
+    (flag !== undefined && flag !== '--send')
+  ) {
+    throw new Refusal('usage: registry-submit.mjs register|set-uri [--send]');
+  }
+  const send = flag === '--send';
+  console.log(
+    `${command}: ${send ? 'SEND' : 'dry run (nothing will be sent)'}`,
+  );
+  console.log('\nchecks');
+
+  const client = await connect();
+  const call = await commands[command](client);
+  const { owner, address, parameterHex } = call;
+
+  const built = await mcp(call.tool, { ...call.toolArgs, sender: OWNER });
   require_(
     built.network === 'testnet' &&
       built.sender === OWNER &&
-      built.receive_name === RECEIVE_NAME &&
+      built.receive_name === call.method &&
       built.contract_address?.index === CONTRACT.index &&
       built.contract_address?.subindex === CONTRACT.subindex &&
       built.parameter_hex === parameterHex,
-    'build_register returns exactly the parameter built here',
-    `build_register differs: ${built.receive_name} ${JSON.stringify(built.contract_address)} ${built.parameter_hex}`,
+    `${call.tool} returns exactly the parameter built here`,
+    `${call.tool} differs: ${built.receive_name} ${JSON.stringify(built.contract_address)} ${built.parameter_hex}`,
   );
 
-  // --- dry run and cost ------------------------------------------------------
   const parameter = Parameter.fromHexString(parameterHex);
-  const receiveName = ReceiveName.fromString(RECEIVE_NAME);
+  const receiveName = ReceiveName.fromString(call.method);
   const simulated = await client.invokeContract({
     contract: address,
     method: receiveName,
     parameter,
-    invoker: sender,
+    invoker: owner.sender,
     energy: Energy.create(MAX_EXECUTION_ENERGY),
   });
   require_(
     simulated.tag === 'success',
     `dry run succeeds (${simulated.usedEnergy?.value} execution energy)`,
-    `dry run fails: ${JSON.stringify(simulated.reason, (_, v) => (typeof v === 'bigint' ? String(v) : v))}`,
+    `dry run fails: ${json(simulated.reason)}`,
   );
 
   const transaction = Transaction.updateContract(
-    {
-      amount: CcdAmount.zero(),
-      address,
-      receiveName,
-      message: parameter,
-    },
+    { amount: CcdAmount.zero(), address, receiveName, message: parameter },
     Energy.create(MAX_EXECUTION_ENERGY),
   )
     .addMetadata({
-      sender,
-      nonce: next.nonce,
+      sender: owner.sender,
+      nonce: call.nonce,
       expiry: TransactionExpiry.futureMinutes(EXPIRY_MINUTES),
     })
     .build();
@@ -299,29 +459,36 @@ async function main() {
   const fee = (energy) =>
     (energy * euroPerEnergy.numerator * microGTUPerEuro.numerator) /
     (euroPerEnergy.denominator * microGTUPerEuro.denominator);
-  const available = account.accountAvailableBalance.microCcdAmount;
+  const available = owner.account.accountAvailableBalance.microCcdAmount;
   require_(
     available >= fee(maxEnergy),
     `A can pay the maximum fee (${ccd(available)} available)`,
     `A has ${ccd(available)}, less than the maximum fee ${ccd(fee(maxEnergy))}`,
   );
 
-  console.log(`
-transaction
-  signed by        A ${OWNER}
-  type             contract update, amount 0 CCD
-  contract         <${CONTRACT.index},${CONTRACT.subindex}>
-  entrypoint       ${RECEIVE_NAME}
-  nonce            ${next.nonce.value}
-  expiry           ${EXPIRY_MINUTES} minutes after building
-  agent URI        ${AGENT_URI}
-  metadata hash    ${hash}
-  external ref     none
-  extra metadata   none
-  parameter        ${parameterHex}
-  execution limit  ${MAX_EXECUTION_ENERGY} energy (${maxEnergy} in total)
-  expected fee     about ${ccd(fee(expectedEnergy))} (${expectedEnergy} energy)
-  maximum fee      ${ccd(fee(maxEnergy))}`);
+  const rows = [
+    ['signed by', `A ${OWNER}`],
+    ['type', 'contract update, amount 0 CCD'],
+    ['contract', `<${CONTRACT.index},${CONTRACT.subindex}>`],
+    ['entrypoint', call.method],
+    ['nonce', call.nonce.value],
+    ['expiry', `${EXPIRY_MINUTES} minutes after building`],
+    ...call.summary,
+    ['parameter', parameterHex],
+    [
+      'execution limit',
+      `${MAX_EXECUTION_ENERGY} energy (${maxEnergy} in total)`,
+    ],
+    [
+      'expected fee',
+      `about ${ccd(fee(expectedEnergy))} (${expectedEnergy} energy)`,
+    ],
+    ['maximum fee', ccd(fee(maxEnergy))],
+  ];
+  console.log('\ntransaction');
+  for (const [name, value] of rows) {
+    console.log(`  ${name.padEnd(16)} ${value}`);
+  }
 
   if (!send) {
     console.log(
@@ -331,22 +498,22 @@ transaction
   }
 
   // --- send exactly once -----------------------------------------------------
-  const signed = await Transaction.signAndFinalize(transaction, signer);
-  const txHash = Buffer.from(
-    Transaction.getAccountTransactionHash(signed),
-  ).toString('hex');
+  const signed = await Transaction.signAndFinalize(transaction, owner.signer);
+  const txHash = transactionHash(signed);
+  const recordFile = file(RECORDS[command]);
   const record = {
     network: 'testnet',
-    step: 'register',
+    step: command,
     txHash,
     sender: OWNER,
-    nonce: String(next.nonce.value),
-    agentUri: AGENT_URI,
-    metadataHash: hash,
+    nonce: String(call.nonce.value),
+    parameter: parameterHex,
     submittedAt: new Date().toISOString(),
   };
+  const save = (options) =>
+    writeFileSync(recordFile, `${json(record)}\n`, options);
   // 'wx' fails if the file appeared meanwhile.
-  writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' });
+  save({ flag: 'wx' });
   console.log(`\ntx hash   ${txHash}`);
   console.log(`explorer  https://ccdexplorer.io/testnet/transaction/${txHash}`);
 
@@ -354,8 +521,11 @@ transaction
   try {
     const nodeHash = String(await client.sendTransaction(signed));
     if (nodeHash !== txHash) {
+      // The node is authoritative.
       console.log(`node returned a different hash: ${nodeHash}`);
-      record.nodeHash = nodeHash;
+      record.computedHash = txHash;
+      record.txHash = nodeHash;
+      save();
     }
     status = await client.waitForTransactionFinalization(
       TransactionHash.fromHexString(nodeHash),
@@ -363,33 +533,25 @@ transaction
     );
   } catch (error) {
     throw new Error(
-      `${error.message}\nDo NOT run --send again. Look the hash up first; agent-card/registration.json blocks a second send.`,
+      `${error.message}\nDo NOT run --send again. Look the hash up first; ${RECORDS[command]} blocks a second send.`,
     );
   }
 
   const { summary } = status;
-  const text = JSON.stringify(
-    summary,
-    (_, v) => (typeof v === 'bigint' ? String(v) : v),
-    2,
-  );
   Object.assign(record, {
     blockHash: BlockHash.toHexString(status.blockHash),
     energy: String(summary.energyCost?.value),
     feeMicroCcd: String(summary.cost),
     outcome: summary.transactionType,
   });
-  writeFileSync(RECORD, `${JSON.stringify(record, null, 2)}\n`);
-  console.log(`\nfinalized in block ${record.blockHash}\n${text}`);
+  save();
+  console.log(`\nfinalized in block ${record.blockHash}\n${json(summary)}`);
   if (summary.transactionType !== 'update') {
     throw new Error('The transaction was finalized but REJECTED (see above)');
   }
   console.log(`\nfee ${ccd(summary.cost)}`);
-  // The token id comes from the registry's indexer, which can lag a little.
-  const after = await mcp('check_account_badges', { owner_account: OWNER });
-  console.log(
-    `agents owned by A now: ${JSON.stringify(after.agents, null, 2)}`,
-  );
+  // The registry's indexer can lag a little behind the chain.
+  await call.after();
 }
 
 main()
