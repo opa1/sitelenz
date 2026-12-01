@@ -90,7 +90,7 @@ curl -s -H 'Accept-Encoding: identity' $URL | sha256sum
 curl -s -H 'Accept-Encoding: gzip, br, zstd' $URL | sha256sum
 curl -sD - -o /dev/null -H 'Accept-Encoding: gzip, br, zstd' $URL
 ```
-Repeat with `agent-card.v2.json` in the URL. Each hash must equal the one `agent-card/README.md` gives for that URL, and the headers must show no `content-encoding`. If they differ, a proxy setting (for example a global `encode`) is altering the response: stop, and do not register.
+Repeat with `agent-card.v2.json` in the URL. Every hash must equal the version 2 hash in `agent-card/README.md`, and the headers must show no `content-encoding`. If they differ, a proxy setting (for example a global `encode`) is altering the response: stop, and do not register.
 
 The health check answers even when the Concordium node cannot be reached (`sponsorBalanceCcd` is then null), and it does not test the database or Redis.
 

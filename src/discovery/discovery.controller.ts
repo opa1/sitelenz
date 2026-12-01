@@ -3,7 +3,10 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppConfigService } from '../config';
-import { loadRegisteredAgentCard } from './registered-agent-card';
+import {
+  AGENT_CARD_V2_FILE,
+  loadRegisteredAgentCard,
+} from './registered-agent-card';
 
 const PRODUCT_NAME = 'SiteLenz';
 const PRODUCT_TITLE = 'SiteLenz - Website Intelligence API';
@@ -127,7 +130,10 @@ export class DiscoveryController {
     this.baseUrl = appConfig.publicBaseUrl;
     this.ogImageUrl = `${this.baseUrl}/og-image.png`;
     if (appConfig.concordiumEnabled) {
-      this.registeredCard = loadRegisteredAgentCard(this.baseUrl);
+      this.registeredCard = loadRegisteredAgentCard(
+        this.baseUrl,
+        AGENT_CARD_V2_FILE,
+      );
     }
   }
 
@@ -304,10 +310,11 @@ export class DiscoveryController {
   }
 
   /**
-   * With Concordium on, this URL is the registered agent's `agent_uri`: the
-   * registry hashes the response body, so the committed file goes out byte for
-   * byte, never parsed or re-serialized. `no-transform` tells intermediaries
-   * not to re-encode it. Otherwise the generated document, as always.
+   * Where agents discover the card. With Concordium on it serves the registered
+   * card (version 2, whose `agent_uri` is `agent-card.v2.json`): the committed
+   * file goes out byte for byte, never parsed or re-serialized, so its hash
+   * equals the one on chain. `no-transform` tells intermediaries not to
+   * re-encode it. Otherwise the generated document, as always.
    */
   @Get('.well-known/agent-card.json')
   agentCard(@Res({ passthrough: true }) reply: FastifyReply) {

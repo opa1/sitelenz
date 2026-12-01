@@ -43,7 +43,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql://check:check@localhost:5432/check
-      CARD: agent-card/sitelenz.agent-card.json
+      CARD: agent-card/sitelenz.agent-card.v2.json
 
     steps:
       - uses: actions/checkout@v4
@@ -203,11 +203,10 @@ jobs:
           # Reads the new table, so the migrations and the module are in place.
           test "$(curl -sS -o /dev/null -w '%{http_code}' localhost:3002/v1/payments/concordium/$(printf '0%.0s' $(seq 64)))" = 404
 
-      - name: The served agent cards are the committed files, compressed or not
+      - name: Both card URLs serve the committed file, compressed or not
         run: |
-          for pair in "agent-card.json $CARD" "agent-card.v2.json agent-card/sitelenz.agent-card.v2.json"; do
-            read -r name path <<< "$pair"
-            expected=$(sha256sum "$path" | cut -d' ' -f1)
+          expected=$(sha256sum "$CARD" | cut -d' ' -f1)
+          for name in agent-card.json agent-card.v2.json; do
             for encoding in identity 'gzip, deflate, br, zstd'; do
               curl -fsS -D headers -o out -H "Accept-Encoding: $encoding" "localhost:3002/.well-known/$name"
               test "$(sha256sum out | cut -d' ' -f1)" = "$expected"

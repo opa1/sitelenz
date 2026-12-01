@@ -23,6 +23,7 @@ const root = join(__dirname, '../..');
 const file = readFileSync(join(root, AGENT_CARD_FILE));
 const sha256 = (bytes: Buffer) =>
   createHash('sha256').update(bytes).digest('hex');
+// The discovery path.
 const PATH = '/.well-known/agent-card.json';
 const V2_PATH = '/.well-known/agent-card.v2.json';
 const v2 = readFileSync(join(root, AGENT_CARD_V2_FILE));
@@ -80,12 +81,21 @@ describe('Agent Card serving, Concordium on', () => {
   });
   afterAll(() => server.app.close());
 
-  it('sha256(served bytes) == sha256(file)', async () => {
+  it('sha256(served bytes) == sha256(version 2 file)', async () => {
     const res = await server.request();
     expect(res.status).toBe(200);
-    expect(sha256(res.body)).toBe(sha256(file));
-    expect(res.body.equals(file)).toBe(true);
-    expect(res.headers['content-length']).toBe(String(file.length));
+    expect(sha256(res.body)).toBe(sha256(v2));
+    expect(res.body.equals(v2)).toBe(true);
+    expect(res.headers['content-length']).toBe(String(v2.length));
+  });
+
+  it('serves the hash that set-uri put on chain', async () => {
+    const { parameter } = JSON.parse(
+      readFileSync(join(root, 'agent-card/set-uri.json'), 'utf8'),
+    ) as { parameter: string };
+    // The parameter ends with the 32 byte metadata hash.
+    const res = await server.request();
+    expect(sha256(res.body)).toBe(parameter.slice(-64));
   });
 
   it.each(['gzip', 'br', 'deflate', 'zstd', 'gzip, deflate, br, zstd', '*'])(
@@ -93,7 +103,7 @@ describe('Agent Card serving, Concordium on', () => {
     async (encoding) => {
       const res = await server.request({ 'accept-encoding': encoding });
       expect(res.headers['content-encoding']).toBeUndefined();
-      expect(sha256(res.body)).toBe(sha256(file));
+      expect(sha256(res.body)).toBe(sha256(v2));
     },
   );
 
@@ -104,7 +114,7 @@ describe('Agent Card serving, Concordium on', () => {
   ])('sends the whole file to %s', async (_label, headers) => {
     const res = await server.request(headers);
     expect(res.status).toBe(200);
-    expect(res.body.equals(file)).toBe(true);
+    expect(res.body.equals(v2)).toBe(true);
   });
 
   it('is JSON and forbids transformation', async () => {
@@ -137,10 +147,12 @@ describe('Agent Card version 2, Concordium on', () => {
     },
   );
 
-  it('leaves the first URL serving the first card', async () => {
-    const res = await server.request();
-    expect(res.body.equals(file)).toBe(true);
-    expect(res.body.equals(v2)).toBe(false);
+  it('serves the same bytes as the discovery path', async () => {
+    const [discovery, versioned] = await Promise.all([
+      server.request(),
+      server.request({}, V2_PATH),
+    ]);
+    expect(versioned.body.equals(discovery.body)).toBe(true);
   });
 
   it('applies the origin guard to version 2', () => {
