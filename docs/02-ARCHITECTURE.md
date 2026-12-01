@@ -82,13 +82,13 @@ scripts/concordium-smoke.cjs    plain-Node check that the real packages load and
 1. `x402ResourceServer([goPlausibleClient, concordiumLocalClient])` [C35]. Register `ExactAvmScheme` as today and, when enabled, the Concordium server `ExactConcordiumScheme` on the testnet network.
 2. `initialize()` fetches `/supported` from both. The local client returns kinds whose `extra.feePayer` is Account B [C14].
 3. The guard builds requirements for both options with `buildPaymentRequirementsFromOptions` [C37]. Algorand option first, same fields as today. Concordium option: `price: { amount: <atomic>, asset: CCD_ASSET }`, `payTo: A`, `maxTimeoutSeconds` from config.
-4. The guard keeps verify > (tier, F5) > settle. Store `payer` from verify/settle [C21].
+4. The guard keeps verify > (payer identity lookup, F5) > settle. Store `payer` from verify/settle [C21].
 5. Settlement waits for finality (about 10 s, up to 60 s) [C19]. P2 checks Fastify and proxy timeouts.
 
 Order of options and whether the Algorand 402 body changes at all must be checked against a saved baseline (P1 captures it).
 
 ## Data (additive, nullable) on `AnalyzeJob`
-`paymentNetwork`, `payerAccount`, `paymentTxHash`, `callerTier`, `reportHash`, `anchorTxHash`, `anchorStatus` (`pending|anchored|failed|skipped`), `anchoredAt`. No changes to existing columns. Old rows stay null.
+`paymentNetwork`, `payerAccount`, `paymentTxHash`, `payerIdentityProvider` (also on `concordium_payments`), `reportHash`, `anchorTxHash`, `anchorStatus` (`pending|anchored|failed|skipped`), `anchoredAt`. No changes to existing columns. Old rows stay null.
 
 ## Flows
 

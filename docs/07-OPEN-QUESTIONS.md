@@ -12,6 +12,8 @@
 
 Scope decision: **F5 is cut to payer recording only.** There is no P6 phase.
 
+Changed 1 Dec 2026: a slim F5 is **restored** (payer identity provider, shown in the result; see `01-PRD.md`). Tiers and per-payer limits stay cut.
+
 ## Main hotfix needed, after hackathon approval
 
 **Charge-then-refuse on `main` (live production, Algorand).** Found 28 Nov 2026 by reading the code; not fixed on `main`.

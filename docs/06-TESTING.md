@@ -41,6 +41,10 @@ Every phase: `npx tsc --noEmit`, lint (no new errors), `npm run build`, `npm tes
 - Spend cap: a call above the cap is refused without paying.
 - Key never appears in logs or tool output (grep the logs).
 
+## Payer identity (slim F5)
+- A Concordium-paid result carries `payerIdentity` naming the provider; an Algorand-paid one does not.
+- Mocked node failure or timeout: the payment settles and the provider is `unknown`.
+
 ## P6
 - Badge-holding account gets `verified_agent` and the higher limit; plain account gets `identity_backed`; Algorand gets `other`.
 - Registry MCP timeout falls back to `identity_backed` without delaying settlement beyond the timeout.

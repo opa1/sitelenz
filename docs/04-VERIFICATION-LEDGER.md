@@ -37,6 +37,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C100 | **`Transaction.getAccountTransactionHash` (web SDK 12.0.3) is wrong for ordinary (V0) transactions too**, extending C86: it leaves out the block item kind byte. The chain's hash is SHA-256 of `serializeBlockItem`, whose first byte is that kind. Seen on the registration (computed `b2471b26...`, chain `2bd20449...`) and reproduced by re-signing the same transaction offline. The app is unaffected: it uses the node's returned hash or C87's. | VERIFIED (1 Dec 2026) | S25 |
 | C101 | **Secret scan before the second registration push, 1 Dec 2026:** gitleaks 8.30.1 reported one new finding, `generic-api-key` at `agent-card/registration.json:16` in commit `827654b`. **Accepted by Daniel as a false positive:** the value is the public badge token address of the registered agent (C99). A search by value for the local keys and secrets found no match. | VERIFIED (scan); accepted 1 Dec 2026 | S23 |
 | C102 | **The agent now points at the version 2 card and its badge is valid.** `setAgentURI` tx `cb8cd47d9cc80911e3e11da7cae3fdd6a2557e42e1ffd50d548f1b1ef39cd5c4`, 15.937465 CCD, 1905 energy; URI `https://staging.sitelenz.online/.well-known/agent-card.v2.json`, hash `8c2a8c9da064e1cc9f6afe47c81d92f1f1446596bcf4e82f5a7bfeb1bb27ca47`. Then `verify_agent_card` matched and `check_badge` returned `badge_valid: true` with no issues. The corrected transaction hash (C100) equalled the node's on this send. | VERIFIED (1 Dec 2026) | S25 |
+| C103 | **Payer identity provider (web SDK 12.0.3).** `getAccountInfo` returns `accountCredentials` (`lib/esm/types.d.ts:993`), each a `Versioned` initial or normal credential (`:955`, `:101`) whose `contents.ipIdentity` is the provider's number (`:714`); index 0 always exists. `getIdentityProviders()` (`grpc/GRPCClient.d.ts:374`) lists `ipIdentity` and `ipDescription.name` (`types.d.ts:1042`). On testnet, 1 Dec 2026: account C's credential names provider 0, "Concordium testnet IP" (account read 650 ms, provider list 197 ms, one sample). Testnet identities are not really verified [C63]. Only the id is read, never revealed attributes. | VERIFIED (types and live read) | S26 |
 
 ## Go-live items
 
@@ -76,6 +77,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | S23 | Secret scan of this repository, 29 Nov 2026: `gitleaks git --log-opts=--all --redact`, and a search of every git object for the local key values (values never printed) |
 | S24 | Staging payment of 30 Nov 2026, tx `ea1d08feb68ed2501baf7e7d3fa000e774ee6edbdcfd07e7baf0c61d6b8c0b81` read on chain; production prices from its unpaid 402 responses the same day; Daniel's report of the staging logs |
 | S25 | Our registration on testnet, 1 Dec 2026: `scripts/registry-submit.mjs`, chain reads by hash, and the registry's `agent_of`, `get_agent_wallet`, `verify_agent_card` and `check_badge` |
+| S26 | `@concordium/web-sdk` 12.0.3 type declarations in this repo, and our read of account C and the provider list on testnet, 1 Dec 2026 |
 
 ## Hackathon
 

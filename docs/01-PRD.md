@@ -74,7 +74,16 @@ Tools either way:
 
 **Acceptance:** from Claude Desktop (Option A) a user asks for an analysis, approves, the tool pays on Concordium testnet, returns the report, and `verify_report` confirms it.
 
-### F5. Identity-aware access (first to cut)
+### F5. Payer identity (slim; restored 1 Dec 2026)
+- After verify and before settle, read which identity provider is behind a Concordium payer [C103]. Short timeout (1.5 s), cached. It never blocks or fails a payment: on any error the answer is `unknown`.
+- Stored on the payment and the job (`payerIdentityProvider`) and shown in the result: "paid by an identity-backed Concordium account, identity provider: <name>".
+- Algorand payments are unchanged. The demo must say testnet identities are not really verified [C63].
+
+**Acceptance:** a Concordium-paid result names the provider; with the lookup failing, the payment still succeeds and the result says `unknown`.
+
+The tiers below stay **cut**.
+
+#### Cut: identity-aware access tiers
 - After verify and before settle, read the payer (`verify()` returns it [C21]).
 - Tiers:
   - `verified_agent`: payer account owns an Active agent with a valid badge (`check_account_badges` [C55]).
