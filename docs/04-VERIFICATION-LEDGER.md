@@ -1,4 +1,13 @@
+# 04 - Verification Ledger
 
+Every factual claim the pack relies on is listed here with its status and source. Other files reference claims by ID (for example `[C12]`).
+
+Status values:
+- **VERIFIED**: confirmed from an official source, package source code, or a test we actually ran.
+- **VERIFIED-3P**: confirmed only by third-party hackathon repos or tools. Treat as likely, not guaranteed.
+- **UNVERIFIED**: not confirmed. Each one has a workaround and, where needed, a question for office hours (`07-OPEN-QUESTIONS.md`).
+
+Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23 Nov 2026).
 
 ## P1 findings
 
@@ -29,19 +38,7 @@
 
 | ID | Item | Status | Source |
 |---|---|---|---|
-| C85 | Review before mainnet: `uuid@8.3.2`, pulled in by `@concordium/web-sdk@12.0.3`, has the moderate advisory GHSA-w5hq-g745-h8pq (missing buffer bounds check in v3/v5/v6 when `buf` is passed). It is the only new advisory the Concordium packages add; npm reported no fix on 26 Nov 2026. No import of `uuid` was found in the SDK `lib` files (source maps and minified bundles not searched). | OPEN | S21, https://github.com/advisories/GHSA-w5hq-g745-h8pq || C79 | TypeScript resolves the package subpath exports. `tsconfig.json` has `module` and `moduleResolution` set to `nodenext` (TypeScript 5.9.3); imports of all three `@x402/concordium` subpaths, the web SDK and `canonicalize` type-check, compile and load in plain Node. | VERIFIED | S21 || C78 | The GET 402 probe exists on all 10 analyze controllers: each returned 402 locally, as did the bodyless POST (`docs/baseline/`). | VERIFIED | S21 || C76 | Dockerfile uses `node:24-bookworm-slim` in all stages, with no patch pin (24.22.3 on 28 Nov 2026). Local dev Node is 22.23.2. | VERIFIED | S16, S21 || C59 | RegisterData stores an arbitrary byte array, max 256 bytes (SDK throws above that). A 39-byte payload was accepted and finalized on testnet. | VERIFIED | S15, S21 || C29b | Testnet fees. Measured: one RegisterData with a 39-byte payload cost 4.054487 CCD (502 energy), tx `fe62cb5979bd380503daece37a7526e35535b04ac297a846557137153a4fe8ad`. A longer anchor payload (C60) will use more energy. Sponsored transfer: third parties report about 4.7 to 4.9 CCD; not yet measured by us. | VERIFIED (RegisterData); VERIFIED-3P (sponsored transfer) | S21, S17. Measure the transfer in P2, the anchor in P4. || C28 | Faucet amount: 20,000 CCD per account. Four new accounts each held exactly 20,000 CCD on chain after one faucet request. (The 2,000 CCD docs page did not match.) | VERIFIED (28 Nov 2026) | S21, S13 |
-| S21 | Our own P1 checks in this repo and on Concordium testnet, 23 to 28 Nov 2026: `scripts/concordium-smoke.cjs`, `scripts/registerdata-probe.cjs`, `tsc`, Jest, `npm audit --omit=dev` |# 04 - Verification Ledger
-| S22 | Our own P2 live payments on Concordium testnet, 28 Nov 2026: `scripts/concordium-pay-demo.mjs`, server logs, chain reads by transaction hash |
-| S23 | Secret scan of this repository, 29 Nov 2026: `gitleaks git --log-opts=--all --redact`, and a search of every git object for the local key values (values never printed) |
-
-Every factual claim the pack relies on is listed here with its status and source. Other files reference claims by ID (for example `[C12]`).
-
-Status values:
-- **VERIFIED**: confirmed from an official source, package source code, or a test we actually ran.
-- **VERIFIED-3P**: confirmed only by third-party hackathon repos or tools. Treat as likely, not guaranteed.
-- **UNVERIFIED**: not confirmed. Each one has a workaround and, where needed, a question for office hours (`07-OPEN-QUESTIONS.md`).
-
-Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23 Nov 2026).
+| C85 | Review before mainnet: `uuid@8.3.2`, pulled in by `@concordium/web-sdk@12.0.3`, has the moderate advisory GHSA-w5hq-g745-h8pq (missing buffer bounds check in v3/v5/v6 when `buf` is passed). It is the only new advisory the Concordium packages add; npm reported no fix on 26 Nov 2026. No import of `uuid` was found in the SDK `lib` files (source maps and minified bundles not searched). | OPEN | S21, https://github.com/advisories/GHSA-w5hq-g745-h8pq |
 
 ## Sources
 
@@ -67,6 +64,9 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | S18 | `@x402/mcp` README in the official repo: `typescript/packages/mcp/README.md` |
 | S19 | Concordium x402 Foundation article: https://www.concordium.com/article/concordium-x402-foundation |
 | S20 | Concordium SDK sponsored-transaction docs: https://docs.concordium.com/concordium-node-sdk-js/12.0.1/pages/transactions.html |
+| S21 | Our own P1 checks in this repo and on Concordium testnet, 23 to 28 Nov 2026: `scripts/concordium-smoke.cjs`, `scripts/registerdata-probe.cjs`, `tsc`, Jest, `npm audit --omit=dev` |
+| S22 | Our own P2 live payments on Concordium testnet, 28 Nov 2026: `scripts/concordium-pay-demo.mjs`, server logs, chain reads by transaction hash |
+| S23 | Secret scan of this repository, 29 Nov 2026: `gitleaks git --log-opts=--all --redact`, and a search of every git object for the local key values (values never printed) |
 
 ## Hackathon
 
@@ -104,7 +104,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C25 | The package lists USDR as the default asset on testnet too. | VERIFIED (in code) | S4 |
 | C26 | A buyer can obtain test USDR on testnet. | UNVERIFIED | README says no universal PLT faucet (S3); PLT issuance is a manual request (S14). Workaround: price in CCD on testnet (C27). Ask (Q3). |
 | C27 | Test CCD comes from the wallet faucet: Wallet for Web (testnet) > Activity > Request CCD. Only once per account, and only before the account has any incoming transaction. | VERIFIED | S3, S13 |
-| C28 | Faucet amount. | CONFLICT | S13 says 20,000 CCD on one page and 2,000 CCD on another. Workaround: assume 2,000 per account; create extra accounts and transfer if needed. |
+| C28 | Faucet amount: 20,000 CCD per account. Four new accounts each held exactly 20,000 CCD on chain after one faucet request. (The 2,000 CCD docs page did not match.) | VERIFIED (28 Nov 2026) | S21, S13 |
 | C29 | Facilitators support networks, not tokens. Concordium supports CCD or any PLT via sponsored V1 transfer. | VERIFIED | https://docs.x402.org/core-concepts/network-and-token-support |
 | C29a | No official public Concordium testnet facilitator exists; builders self-host. | VERIFIED-3P | S17 (age-gated repo); MainsMarker runs an independent one. Ask (Q2). |
 | C29b | Testnet fees, measured by us. **RegisterData** (39-byte payload): 4.054487 CCD, 502 energy, tx `fe62cb5979bd380503daece37a7526e35535b04ac297a846557137153a4fe8ad`. A longer anchor payload (C60) will use more energy. **Sponsored CCD transfer** (paid by the sponsor): 5.491894 CCD, 635 energy, four payments on 28 Nov 12:20 to 12:35 UTC, e.g. `11b57936b4310862070eb525572bad6458d9c22a0e491cf079f92f673030819f`; 5.486519 CCD at 13:02 UTC for the same energy (`a2d2881104f9801feb33d6d02887af76b0da0eec6165b4860d360371538c9115`), so the CCD fee moves with the chain's exchange rate. Third parties had reported 4.7 to 4.9 CCD. | VERIFIED (28 Nov 2026) | S21, S22. Measure the anchor in P4. |
@@ -153,7 +153,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 |---|---|---|---|
 | C57 | Protocol 10 sponsored transactions: the sponsor co-signs and pays the fee. | VERIFIED | S12 |
 | C58 | Web SDK 12: `Transaction.sponsor`, V1 transactions, `sendTransaction`. | VERIFIED | S15, S20 |
-| C59 | RegisterData stores an arbitrary byte array, max 256 bytes (SDK throws above that). | VERIFIED | S15 |
+| C59 | RegisterData stores an arbitrary byte array, max 256 bytes (SDK throws above that). A 39-byte payload was accepted and finalized on testnet. | VERIFIED | S15, S21 |
 | C60 | Our anchor payload `sitelenz:v1:<64 hex>` is 76 bytes. It carries no job id (changed 28 Nov 2026 for privacy). By the energy formula behind C90 it should cost about 539 energy; measure it in P4. | VERIFIED (arithmetic: 12 + 64); energy INFERRED | agent must assert length < 256 in code |
 | C61 | SiteLenz pays its own RegisterData and registry fees from Account A. Sponsorship of these is not needed. | DECISION | avoids the unverified question of sponsoring RegisterData |
 | C62 | Every Concordium account is tied to an identity issued by an identity provider. | VERIFIED | Concordium docs (identity layer); S9 |
@@ -170,7 +170,7 @@ Research date: 23 Nov 2026. Official x402 repo inspected at commit `b711fa9` (23
 | C73 | Job completion at `base-analyze.processor.ts:113` (`completeJob`), failure at `:131`. | VERIFIED (line numbers as of `dce21a8`) | S16 |
 | C74 | Throttling in `app.module.ts`: global 200/min, analysis-create 10/min, in-memory. | VERIFIED | S16 |
 | C75 | Jest: 9 suites, 70 tests. Three pre-existing prettier errors. `npm run lint` runs `--fix`. | VERIFIED | S16 |
-| C76 | Dockerfile uses `node:24`. Local dev Node version. | VERIFIED (Docker); local UNVERIFIED | S16. Agent runs `node -v` in P1. |
+| C76 | Dockerfile uses `node:24-bookworm-slim` in all stages, with no patch pin (24.22.3 on 28 Nov 2026). Local dev Node is 22.23.2. | VERIFIED | S16, S21 |
 | C77 | Pack lives at `docs/` in the repo. Branch `feat/concordium` from `main` after `dce21a8`. | VERIFIED | S16 |
-| C78 | Whether the GET 402 probe still exists on every controller. | UNVERIFIED | P1 checks and reports. |
-| C79 | TypeScript `moduleResolution` resolves package subpath exports (`@x402/concordium/exact/server`). | UNVERIFIED | P1 checks `tsconfig.json` and how `@x402/avm` is imported today, then compiles a one-line import. |
+| C78 | The GET 402 probe exists on all 10 analyze controllers: each returned 402 locally, as did the bodyless POST (`docs/baseline/`). | VERIFIED | S21 |
+| C79 | TypeScript resolves the package subpath exports. `tsconfig.json` has `module` and `moduleResolution` set to `nodenext` (TypeScript 5.9.3); imports of all three `@x402/concordium` subpaths, the web SDK and `canonicalize` type-check, compile and load in plain Node. | VERIFIED | S21 |
