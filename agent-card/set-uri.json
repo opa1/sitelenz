@@ -1,0 +1,13 @@
+{
+  "network": "testnet",
+  "step": "set-uri",
+  "txHash": "cb8cd47d9cc80911e3e11da7cae3fdd6a2557e42e1ffd50d548f1b1ef39cd5c4",
+  "sender": "3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht",
+  "nonce": "3",
+  "parameter": "083d06000000000000013e00000068747470733a2f2f73746167696e672e736974656c656e7a2e6f6e6c696e652f2e77656c6c2d6b6e6f776e2f6167656e742d636172642e76322e6a736f6e018c2a8c9da064e1cc9f6afe47c81d92f1f1446596bcf4e82f5a7bfeb1bb27ca47",
+  "submittedAt": "2026-12-01T16:58:29.364Z",
+  "blockHash": "83390666d80b581919264ab2dd92618003572677fb5d23f6024311f16f29f4a3",
+  "energy": "1905",
+  "feeMicroCcd": "15937465",
+  "outcome": "update"
+}
