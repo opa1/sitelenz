@@ -173,6 +173,8 @@ jobs:
           ROUTES
           fetch -o out localhost:3002/docs-json
           same /docs-json docs/baseline/pre-p3/openapi.json
+          # Version 2 of the card exists only with the flag on.
+          test "$(fetch -o /dev/null -w '%{http_code}' localhost:3002/.well-known/agent-card.v2.json)" = 404
           test "$fail" = 0
 
       - name: No errors in the flag-off log
@@ -201,13 +203,16 @@ jobs:
           # Reads the new table, so the migrations and the module are in place.
           test "$(curl -sS -o /dev/null -w '%{http_code}' localhost:3002/v1/payments/concordium/$(printf '0%.0s' $(seq 64)))" = 404
 
-      - name: The served agent card is the committed file, compressed or not
+      - name: The served agent cards are the committed files, compressed or not
         run: |
-          expected=$(sha256sum "$CARD" | cut -d' ' -f1)
-          for encoding in identity 'gzip, deflate, br, zstd'; do
-            curl -fsS -D headers -o out -H "Accept-Encoding: $encoding" localhost:3002/.well-known/agent-card.json
-            test "$(sha256sum out | cut -d' ' -f1)" = "$expected"
-            if grep -i '^content-encoding:' headers; then exit 1; fi
+          for pair in "agent-card.json $CARD" "agent-card.v2.json agent-card/sitelenz.agent-card.v2.json"; do
+            read -r name path <<< "$pair"
+            expected=$(sha256sum "$path" | cut -d' ' -f1)
+            for encoding in identity 'gzip, deflate, br, zstd'; do
+              curl -fsS -D headers -o out -H "Accept-Encoding: $encoding" "localhost:3002/.well-known/$name"
+              test "$(sha256sum out | cut -d' ' -f1)" = "$expected"
+              if grep -i '^content-encoding:' headers; then exit 1; fi
+            done
           done
 
       - name: No errors and no key in the flag-on log

@@ -71,7 +71,8 @@ src/identity/
   caller-tier.service.ts        payer -> tier, cached
 agent-card/
   sitelenz.agent-card.json      exact bytes returned by build_agent_card (plus any edits, then re-hashed)
-  README.md                     how the hash was produced, token id, tx hashes
+  sitelenz.agent-card.v2.json   the card rebuilt with the token id
+  README.md                     how the hashes were produced, token id, tx hashes
 mcp-server/                     separate package, no imports from the Nest app (if D1 = Option A)
 scripts/concordium-smoke.cjs    plain-Node check that the real packages load and the gRPC node answers
 ```
@@ -122,6 +123,8 @@ SHA-256 over RFC 8785 canonical JSON of exactly the `result` object from `GET ..
 
 ### Agent Card serving
 With `CONCORDIUM_ENABLED=true`, `GET /.well-known/agent-card.json` reads `agent-card/sitelenz.agent-card.json` once at boot as a Buffer and sends it unchanged, with `content-type: application/json` and `cache-control: no-transform`. The bytes are never re-serialized (the file is parsed once, only to check its `url`). The boot stops if the file is missing, or if the origin of the card's `url` differs from the origin of `PUBLIC_BASE_URL`; so enabling Concordium on a deployment needs a card built for its origin. With the flag off the generated discovery document is served, as before; `/.well-known/agent.json` is unchanged either way.
+
+The registered agent moves to a **version 2 card at its own URL**: `GET /.well-known/agent-card.v2.json` serves `agent-card/sitelenz.agent-card.v2.json` the same way, only with the flag on (the route does not exist otherwise). `set-uri` changes the URI and hash on chain in one transaction, so verification never sees a mismatch. After it is final, the original URL serves the version 2 bytes too, because agents discover the card there.
 
 Nothing compresses the response: the app has no compression plugin and the staging Caddy block has no `encode` (both tested). How the verifier treats a compressed response is UNVERIFIED, so P3 must still confirm `verify_agent_card` returns `match: true` against the live URL, and step 9 of `staging/README.md` checks the proxy.
 

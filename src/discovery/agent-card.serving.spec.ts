@@ -11,9 +11,11 @@ import {
 import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { AppConfigService } from '../config';
+import { AgentCardV2Controller } from './agent-card-v2.controller';
 import { DiscoveryController } from './discovery.controller';
 import {
   AGENT_CARD_FILE,
+  AGENT_CARD_V2_FILE,
   loadRegisteredAgentCard,
 } from './registered-agent-card';
 
@@ -22,6 +24,8 @@ const file = readFileSync(join(root, AGENT_CARD_FILE));
 const sha256 = (bytes: Buffer) =>
   createHash('sha256').update(bytes).digest('hex');
 const PATH = '/.well-known/agent-card.json';
+const V2_PATH = '/.well-known/agent-card.v2.json';
+const v2 = readFileSync(join(root, AGENT_CARD_V2_FILE));
 
 interface Raw {
   status: number;
@@ -31,7 +35,10 @@ interface Raw {
 
 async function start(concordiumEnabled: boolean, publicBaseUrl: string) {
   const moduleRef = await Test.createTestingModule({
-    controllers: [DiscoveryController],
+    // As DiscoveryModule registers them.
+    controllers: concordiumEnabled
+      ? [DiscoveryController, AgentCardV2Controller]
+      : [DiscoveryController],
     providers: [
       {
         provide: AppConfigService,
@@ -49,9 +56,9 @@ async function start(concordiumEnabled: boolean, publicBaseUrl: string) {
   const { port } = app.getHttpServer().address() as AddressInfo;
 
   // node:http, not fetch: fetch would decompress and hide an encoded body.
-  const request = (headers: Record<string, string> = {}) =>
+  const request = (headers: Record<string, string> = {}, path = PATH) =>
     new Promise<Raw>((resolve, reject) => {
-      get({ host: '127.0.0.1', port, path: PATH, headers }, (res) => {
+      get({ host: '127.0.0.1', port, path, headers }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () =>
@@ -107,6 +114,68 @@ describe('Agent Card serving, Concordium on', () => {
   });
 });
 
+describe('Agent Card version 2, Concordium on', () => {
+  let server: Awaited<ReturnType<typeof start>>;
+  beforeAll(async () => {
+    server = await start(true, 'https://staging.sitelenz.online');
+  });
+  afterAll(() => server.app.close());
+
+  it.each(['identity', 'gzip, deflate, br, zstd', '*'])(
+    'serves the committed bytes, unencoded, when asked for %s',
+    async (encoding) => {
+      const res = await server.request(
+        { 'accept-encoding': encoding },
+        V2_PATH,
+      );
+      expect(res.status).toBe(200);
+      expect(sha256(res.body)).toBe(sha256(v2));
+      expect(res.headers['content-length']).toBe(String(v2.length));
+      expect(res.headers['content-encoding']).toBeUndefined();
+      expect(res.headers['content-type']).toMatch(/^application\/json/);
+      expect(res.headers['cache-control']).toBe('no-transform');
+    },
+  );
+
+  it('leaves the first URL serving the first card', async () => {
+    const res = await server.request();
+    expect(res.body.equals(file)).toBe(true);
+    expect(res.body.equals(v2)).toBe(false);
+  });
+
+  it('applies the origin guard to version 2', () => {
+    expect(() =>
+      loadRegisteredAgentCard(
+        'https://api.sitelenz.online',
+        AGENT_CARD_V2_FILE,
+      ),
+    ).toThrow(AGENT_CARD_V2_FILE);
+  });
+});
+
+describe('DiscoveryModule', () => {
+  it.each([
+    ['true', 2],
+    ['false', 1],
+  ])('with Concordium enabled=%s has %i controller(s)', (flag, count) => {
+    jest.isolateModules(() => {
+      // The real config module validates the whole environment on import.
+      jest.doMock('../config', () => ({
+        isConcordiumEnabled: () => flag === 'true',
+        AppConfigService: class {},
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const loaded = require('./discovery.module') as {
+        DiscoveryModule: object;
+      };
+      expect(
+        Reflect.getMetadata('controllers', loaded.DiscoveryModule),
+      ).toHaveLength(count);
+      jest.dontMock('../config');
+    });
+  });
+});
+
 describe('Agent Card origin guard', () => {
   it('boots when the card is for PUBLIC_BASE_URL', () => {
     const card = loadRegisteredAgentCard('https://staging.sitelenz.online');
@@ -139,6 +208,10 @@ describe('Agent Card serving, Concordium off (production)', () => {
     server = await start(false, 'https://api.sitelenz.online');
   });
   afterAll(() => server.app.close());
+
+  it('has no version 2 route', async () => {
+    expect((await server.request({}, V2_PATH)).status).toBe(404);
+  });
 
   it('is byte-identical to the baseline body, with the same headers', async () => {
     const res = await server.request({ accept: '*/*' });
