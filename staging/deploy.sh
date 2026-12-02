@@ -111,6 +111,22 @@ chmod 600 "$image_env_tmp"
 mv -f "$image_env_tmp" image.env
 image_env_tmp=""
 
+# The deploy is healthy and image.env names it: older staging images are no
+# longer needed. Only the two repositories this script deploys are listed, the
+# tag just deployed is kept, and nothing is forced: an image a container still
+# uses is refused by docker and left alone. A failure here never fails the deploy.
+for repository in \
+  "ghcr.io/${IMAGE_OWNER}/${REPO_NAME}-api" \
+  "ghcr.io/${IMAGE_OWNER}/${REPO_NAME}-migrator"; do
+  while IFS= read -r tag; do
+    if [ -z "$tag" ] || [ "$tag" = "<none>" ] || [ "$tag" = "$IMAGE_TAG" ]; then
+      continue
+    fi
+    echo "==> Removing old image ${repository}:${tag}"
+    docker rmi "${repository}:${tag}" || echo "!! Could not remove ${repository}:${tag} - left in place" >&2
+  done < <(docker images --format '{{.Tag}}' "$repository" || true)
+done
+
 # Dangling images only: nothing tagged, so production's images are not touched.
 docker image prune -f || true
 

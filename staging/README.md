@@ -77,7 +77,7 @@ Push to `feat/concordium`. The workflow runs:
 `deploy.sh` pulls both images (aborting if either fails), runs the migrator (aborting before the container is touched if it fails), recreates the container, waits for `http://127.0.0.1:3007/health`, and only then writes `image.env`. Last it removes dangling images.
 
 - Do not run a production deploy at the same time: its `docker image prune -af` can remove staging images that were pulled but not yet running.
-- Old staging images stay on disk until a production deploy prunes them.
+- After a healthy deploy, `deploy.sh` removes the older images of `sitelenz-staging-api` and `-migrator` (never with `-f`, never another repository, and never failing the deploy). To roll back, `deploy.sh` pulls the old tag again.
 - The deploy does not wait for the build check (`build-check.yml`), which runs on the same push.
 
 ## Check from outside
