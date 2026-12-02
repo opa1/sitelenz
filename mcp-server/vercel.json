@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "npm run build:docs",
+  "buildCommand": "npm run typecheck && npm run build:docs",
   "outputDirectory": "public",
   "functions": {
     "api/mcp.ts": { "maxDuration": 60 }

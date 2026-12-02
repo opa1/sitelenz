@@ -6,6 +6,7 @@
   "description": "Local stdio MCP server for the SiteLenz Concordium x402 API",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json",
     "build:docs": "node scripts/build-docs.mjs",
     "start": "node dist/index.js",
     "test": "npm run build && node --test dist/*.test.js"

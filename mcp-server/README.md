@@ -1,6 +1,6 @@
 # Hosted staging MCP
 
-Public [connection guide](https://mcp-staging.sitelenz.online/docs) and [MCP endpoint](https://mcp-staging.sitelenz.online/mcp). The guide source is in `docs/guide.md`. Vercel runs `npm run build:docs` to render it.
+Public [connection guide](https://mcp-staging.sitelenz.online/docs) and [MCP endpoint](https://mcp-staging.sitelenz.online/mcp). The guide source is in `docs/guide.md`. Vercel runs `npm run typecheck` and then `npm run build:docs`.
 
 The public endpoint is `https://<deployment-domain>/mcp`. It runs on Vercel and calls the existing SiteLenz staging API. The hosted entry point has no buyer credentials or signing code.
 
@@ -8,6 +8,8 @@ The public endpoint is `https://<deployment-domain>/mcp`. It runs on Vercel and 
 2. Set Root Directory to `mcp-server`, Framework Preset to **Other**, and Production Branch to `feat/concordium`. Here, “Production Branch” is Vercel's label for the stable URL of this staging project.
 3. Deploy and ensure Deployment Protection permits public access to that URL. Add an optional custom domain, such as `mcp-staging.sitelenz.online`.
 4. In a remote MCP client, add the full `https://<deployment-domain>/mcp` URL and call `list_endpoints`.
+
+If the Vercel Git deployment runs Prisma or `nest build`, check **Settings → Build and Deployment → Root Directory**. Set it to `mcp-server` and redeploy. The CLI's `--cwd` option sets the working directory for that CLI run.
 
 Free tools work without a wallet. Analysis tools return the API's CCD testnet payment offer to an unsigned caller. An x402 client that supports Concordium can sign the offer and retry the same call with `_meta["x402/payment"]`. SiteLenz verifies payment before starting the job. The client can fetch the result and proof with `get_job` and `get_result`. If payment is still pending, use `get_payment_status` with the original transaction hash and, when provided, the private status token. Keep this token private.
 
