@@ -1,5 +1,7 @@
 # Hosted staging MCP
 
+Public [connection guide](https://mcp-staging.sitelenz.online/docs) and [MCP endpoint](https://mcp-staging.sitelenz.online/mcp). The guide source is in `docs/guide.md`. Vercel runs `npm run build:docs` to render it.
+
 The public endpoint is `https://<deployment-domain>/mcp`. It runs on Vercel and calls the existing SiteLenz staging API. The hosted entry point has no buyer credentials or signing code.
 
 1. After the branch has been reviewed and pushed, import the repository as a separate Vercel project.

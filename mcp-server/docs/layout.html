@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Connect to the SiteLenz MCP server, explore its tools, and request a Concordium testnet analysis.">
+  <title>SiteLenz MCP Documentation</title>
+  <link rel="canonical" href="https://mcp-staging.sitelenz.online/docs">
+  <link rel="icon" href="/docs-assets/logo.svg" type="image/svg+xml">
+  <script src="/docs-assets/theme.js"></script>
+  <link rel="stylesheet" href="/docs-assets/guide.css">
+  <script src="/docs-assets/copy.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="brand" href="/docs"><img src="/docs-assets/logo.svg" alt="" width="32" height="32">SiteLenz</a>
+      <div class="bar-actions">
+        <a class="ghost repo" href="https://github.com/opa1/sitelenz/tree/feat/concordium/mcp-server">GitHub</a>
+        <span class="network">Testnet</span>
+        <button class="ghost theme-toggle" id="theme-toggle" type="button" aria-label="Toggle color theme" hidden>
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 1 1 10.7 3.1a7 7 0 0 0 10.2 10.2Z"/></svg>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19m0-14-1.4 1.4M6.4 17.6 5 19"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <div class="shell">
+    <aside class="side">
+      <nav aria-label="On this page">
+        <a href="#connect">Connect your client</a>
+        <a href="#quickstart">Try a free call</a>
+        <a href="#tools">Tool reference</a>
+        <a href="#payments">Run a paid analysis</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+    </aside>
+    <main id="main">
+      <div class="hero">
+        <img class="hero-logo" src="/docs-assets/logo.svg" alt="" width="112" height="112">
+        <h1>SiteLenz MCP</h1>
+        <p>Analyze websites from your AI client and verify report proofs on Concordium.</p>
+        <div class="endpoint">
+          <div>
+            <span class="endpoint-label">Remote server URL</span>
+            <code id="server-url">https://mcp-staging.sitelenz.online/mcp</code>
+          </div>
+          <button type="button" id="copy-endpoint" hidden>Copy URL</button>
+        </div>
+        <span id="copy-status" class="sr-only" role="status"></span>
+      </div>
+      <article><!-- guide --></article>
+    </main>
+  </div>
+</body>
+</html>

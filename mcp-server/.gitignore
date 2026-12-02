@@ -1,4 +1,8 @@
 node_modules/
+/public/mcp-guide.html
+/public/docs-assets/fonts/
 dist/
 *.log
 .env
+
+.vercel

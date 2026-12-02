@@ -1,8 +1,13 @@
 {
   "framework": null,
+  "buildCommand": "npm run build:docs",
   "outputDirectory": "public",
   "functions": {
     "api/mcp.ts": { "maxDuration": 60 }
   },
-  "rewrites": [{ "source": "/mcp", "destination": "/api/mcp" }]
+  "redirects": [{ "source": "/", "destination": "/docs", "permanent": false }],
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/docs", "destination": "/mcp-guide.html" }
+  ]
 }
