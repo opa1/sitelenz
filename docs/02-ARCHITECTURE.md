@@ -73,7 +73,7 @@ agent-card/
   sitelenz.agent-card.json      exact bytes returned by build_agent_card (plus any edits, then re-hashed)
   sitelenz.agent-card.v2.json   the card rebuilt with the token id
   README.md                     how the hashes were produced, token id, tx hashes
-mcp-server/                     separate package, no imports from the Nest app (if D1 = Option A)
+mcp-server/                     separate package, no imports from the Nest app: the local stdio server and the hosted keyless endpoint (D1)
 scripts/concordium-smoke.cjs    plain-Node check that the real packages load and the gRPC node answers
 ```
 
@@ -108,6 +108,9 @@ Only CCD offers are reconciled; a token offer stays pending and is logged. The s
 ### Anchoring (F3)
 1. `completeJob` runs as today. After it commits, if enabled, the job is marked `pending` and queued on `report-anchor` under its id, in the background: never inside the completion write, never awaited, never able to fail or delay the job. If queueing fails the anchor is `failed`.
 2. Processor (one at a time, because the transactions share A's nonce): load the stored result, canonical hash, build the payload, assert `< 256` bytes [C59], RegisterData from A, save the tx hash, wait for finalization, mark `anchored`. 8 attempts with doubling backoff from 30 s; after the last, `failed`. A retry waits for the transaction already sent, and sends again only if it was rejected or is still unknown 12 minutes later (past its 10 minute expiry). A crash between sending and saving can anchor the same hash twice: one extra fee, no harm. A failed anchor can be queued again in code (`ReportsService.enqueue`); there is no public route, since every anchor costs A a fee.
+
+### Discovery outputs
+`llms.txt`, `agent.json`, `ai-plugin.json`, `mcp.json`, `/.well-known/x402` and `GET /v1/analyze` take every price from the configured `ANALYZE_PRICE_*` values (`src/discovery/discovery-content.ts`), so none can drift. With Concordium on, each of the first four also carries a Concordium section (network, CCD option and CCD prices, agent token, registry, Agent Card URL, MCP URL, proof routes); with it off the output has no Concordium text. Tests fail if an advertised price differs from the configured one, if the flag-off outputs mention Concordium, or if they differ from `docs/baseline/pre-p1` other than in prices.
 
 ### Verification
 The report is compared with the anchor first, and the answer follows from that order:

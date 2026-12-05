@@ -4,7 +4,7 @@
 
 | ID | Decision | Decided |
 |---|---|---|
-| D1 | MCP shape (needed by P5) | **Option A:** a local stdio MCP package. A hosted paid MCP via `@x402/mcp` [C38] is not planned. |
+| D1 | MCP shape (needed by P5) | **Both, decided and built.** (1) A local stdio MCP package (`mcp-server/`) that holds the buyer key, checks the seller's badge, applies spend caps and pays. (2) A hosted, keyless MCP endpoint on Vercel (`mcp-server/api/mcp.ts`, `mcp-staging.sitelenz.online/mcp`): free tools work directly, and paid tools return the CCD offer to an unsigned caller and accept the buyer's signed payment in `_meta["x402/payment"]` from an external x402 signer. The hosted one does not use `@x402/mcp` [C38] and has no wallet or checkout. |
 | D2 | Testnet price asset and rate | **CCD, `CONCORDIUM_PRICE_UNITS_PER_USD=394000000`** (1 USD = 394 CCD), close to the chain exchange rate on 28 Nov 2026 [C90]. Replaced the first value, `100000000`, the same day. A fixed setting. |
 | D3 | Where the registered card lives | **`staging.sitelenz.online`** (`/.well-known/agent-card.json`). Production's card changes only at go-live. Changed the same day from the first host name; DNS is created and resolves to the VM [C91]. |
 | D4 | Facilitator placement | **In-process** facilitator adapter [C36]. |

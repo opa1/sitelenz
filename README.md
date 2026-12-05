@@ -1,10 +1,147 @@
-# SiteLenz
+# SiteLenz on Concordium
 
-SiteLenz is a pay-per-request Website Intelligence API. Give it a URL and get structured analysis of its technology, SEO, security, business, UX/accessibility, performance, screenshots, and more. Built for applications and AI agents, with each request paid in USDC through x402.
+**A production website-intelligence API that AI agents already call, now with a Concordium identity, Concordium payments and reports they can prove.**
 
-Ten `/v1/analyze/*` endpoints each accept a URL behind a single x402 micropayment on Algorand, then asynchronously crawl and analyze the target and return structured JSON - individually (technology, SEO, security, business, performance, UX/accessibility, screenshots, AI summary) or as a composite report (`standard`, `full`) covering technology stack, SEO, security headers, performance metrics, business signals, UX observations, and an AI-generated interpretation via Groq - delivered through a webhook or retrievable by polling.
+SiteLenz takes a URL and returns structured analysis of its technology, SEO, security, business signals, UX and accessibility, performance and screenshots, with an optional AI summary. It is a live, paid service: ten `/v1/analyze/*` endpoints, each behind one x402 micropayment, running in production today on Algorand USDC. This branch (`feat/concordium`) is the SiteLenz entry for the Concordium Trusted Agents Hackathon. It adds a second way to pay and a way to trust the answer. Everything Concordium is switched on by one flag (`CONCORDIUM_ENABLED`); with the flag off the service behaves exactly as it does in production.
 
-Built for the [Algorand Global x402 Challenge](https://algorand.co/global-x402-challenge).
+> **Status: Concordium testnet only.** The hosted entry runs on `staging.sitelenz.online` with test CCD. Nothing here touches mainnet or production. See [Honest limits](#honest-limits).
+
+## The problem
+
+An agent that buys a report from another agent has three questions it cannot answer today. Who is this agent really? Did I pay the price it advertised, without a human or a gas account in the loop? And can I show someone later that this report is the one that was delivered? A website-analysis API makes the questions concrete, because the reports are used to make decisions and the buyer is often a program.
+
+## What the Concordium entry does
+
+| Capability | What it gives an agent | Where to look |
+|---|---|---|
+| **Identity and badge** | SiteLenz is a registered agent with a valid badge. A buyer can check it before paying. | Agent token `1597`, badge address `JyP9V3C49yuXdooQF4fSA` |
+| **CIS-8004 registry entry** | The agent's card (what it sells, where, at what price) is pinned on chain by hash, so the card cannot change silently. | Registry `<12802,0>` on testnet; card at `/.well-known/agent-card.v2.json` |
+| **CCD payments over x402, fees sponsored** | The buyer pays the price in CCD and nothing else. A sponsor account pays the network fee. | `POST /v1/analyze/*` answers `402` with a CCD offer next to the Algorand one |
+| **Reports provable on chain** | Each report is hashed (SHA-256 over RFC 8785 canonical JSON) and the hash is anchored in a Concordium RegisterData transaction. Anyone can recompute it. | `GET /v1/proofs/{analyzeJobId}`, `POST /v1/proofs/verify` (free) |
+| **Payer identity** | A report says which identity provider vouched for the paying account (for example Concordium's testnet provider), never who the person is. | `payerIdentity` in the report |
+| **MCP server with trust check and spend caps** | An agent can use SiteLenz as tools. The server checks the seller's badge before it signs anything and refuses to spend above its limits. | `mcp-server/` (local) and the hosted endpoint below |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  Agent["Buyer agent<br/>(MCP client or x402 client)"] -->|"1. POST /v1/analyze/technology"| API["SiteLenz API<br/>NestJS + Fastify"]
+  API -->|"2. 402 with CCD offer<br/>payTo = A, feePayer = B"| Agent
+  Agent -->|"3. signed CCD transfer<br/>(PAYMENT-SIGNATURE)"| API
+  API -->|"4. verify, add sponsor signature, submit"| Chain[("Concordium testnet")]
+  API -->|"5. 202 + job id"| Agent
+  API --> Queue["BullMQ queues<br/>crawl + analyze"]
+  Queue -->|"report"| DB[("Postgres")]
+  Queue -->|"6. hash the report"| Anchor["Anchor worker"]
+  Anchor -->|"RegisterData sitelenz:v1:hash"| Chain
+  Agent -->|"7. GET /v1/proofs/id"| API
+  API -->|"compare hash with anchor"| Chain
+  Agent -.->|"badge check before paying"| Registry["Agent registry<br/>CIS-8004 token 1597"]
+```
+
+Three accounts take part. **A** is SiteLenz: it receives the payment, owns the registry entry and signs the anchors. **B** is the sponsor: it pays the network fee of each payment. **C** is a buyer used for the demo. The sponsor and the seller are different accounts by rule.
+
+## Live
+
+All of this is on testnet.
+
+| What | Where |
+|---|---|
+| API | https://staging.sitelenz.online |
+| Endpoint catalog | https://staging.sitelenz.online/v1/analyze |
+| Agent Card (registered, version 2) | https://staging.sitelenz.online/.well-known/agent-card.v2.json |
+| Hosted MCP server | https://mcp-staging.sitelenz.online/mcp (guide: https://mcp-staging.sitelenz.online/docs) |
+| Badge check | https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9V3C49yuXdooQF4fSA |
+| Agent token | `1597` in registry `<12802,0>`, badge address `JyP9V3C49yuXdooQF4fSA` |
+
+Public wallet addresses (testnet):
+
+| Account | Role | Address |
+|---|---|---|
+| A | SiteLenz: `payTo`, agent owner, anchor signer | `3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht` |
+| B | Sponsor: pays the network fee | `4HChUCpMkoH4kR8YC53hVXah4m9DuXb6z8YRXR1oneS6ytXeC3` |
+| C | Demo buyer | `3kLEaozmQ8jJsjEcghs48qVJ5aSG1ZSw3KgQg8viWsiuaahd2o` |
+
+Keys are never in this repository. They live in local `.env` files that are ignored by git.
+
+## Evidence on chain
+
+Every transaction below can be opened on CCDExplorer. Registration, `set-uri`, the anchor and the payment were all made by this code.
+
+| Step | Transaction |
+|---|---|
+| Registration of the agent (token 1597) | [`2bd20449…2b0a9f`](https://ccdexplorer.io/testnet/transaction/2bd20449334b83bb3ed2054ff08ab2ada6b66103aa6a9962cf5d31965f2b0a9f) |
+| `set-uri`: the agent points at the version 2 card, whose hash is on chain | [`cb8cd47d…39cd5c4`](https://ccdexplorer.io/testnet/transaction/cb8cd47d9cc80911e3e11da7cae3fdd6a2557e42e1ffd50d548f1b1ef39cd5c4) |
+| Report anchor (`sitelenz:v1:<report hash>`) | [`30976561…adf80`](https://ccdexplorer.io/testnet/transaction/309765618810083335490c753be5e24d671deefb42ae09f8fd602bf13cbadf80) |
+| CCD payment for a report, fee paid by the sponsor | [`980924b6…39359`](https://ccdexplorer.io/testnet/transaction/980924b6bbbc277c032fd615e2e5fe6798f4dcfd2e134fa83e4107e0c6f39359) |
+
+The full hashes are in the links. The registration and `set-uri` records are in [`agent-card/`](agent-card/README.md). Every claim in `docs/` is tagged VERIFIED or UNVERIFIED in the [verification ledger](docs/04-VERIFICATION-LEDGER.md).
+
+## Quickstart
+
+Requirements: Node.js 22 or newer, Docker (for Postgres and Redis), and a free Groq key and Cloudinary account if you want to run analyses. The unit tests need none of them.
+
+```bash
+git clone https://github.com/opa1/sitelenz.git
+cd sitelenz
+git checkout feat/concordium
+npm ci
+npm test                      # 400+ backend tests, no network or keys needed
+
+cd mcp-server
+npm ci
+npm test                      # MCP server tests
+cd ..
+```
+
+Run it against local Postgres and Redis. With `CONCORDIUM_ENABLED=false` (the default in `.env.example`) you get the production behaviour; set it to `true` and fill the `CONCORDIUM_*` values (see `.env.example` and `staging/env.example`) for the Concordium features.
+
+```bash
+cp .env.example .env          # fill in the required values
+docker compose up -d postgres redis
+npx prisma migrate deploy
+npm run start:dev             # http://localhost:3002/docs
+```
+
+Try the hosted staging entry without installing anything:
+
+```bash
+curl -s https://staging.sitelenz.online/v1/analyze | head -c 400
+curl -s -X POST https://staging.sitelenz.online/v1/analyze/technology \
+  -H 'content-type: application/json' -d '{"url":"https://example.com"}'
+# 402: the offer lists CCD on Concordium testnet and USDC on Algorand
+```
+
+To buy a report with an agent, use the [MCP server](mcp-server/README.md): it holds your demo account's key locally, checks SiteLenz's badge first, and will not spend more than `MAX_PER_CALL_CCD` (400) or `MAX_PER_SESSION_CCD` (600).
+
+## Honest limits
+
+- **Testnet only.** The Concordium entry runs on `staging.sitelenz.online` with test CCD. Production (`api.sitelenz.online`) does not have these features and has not been touched.
+- **On the cheapest endpoints the network fee is higher than the price.** Measured on testnet on 5 Dec 2026: a sponsored transfer costs about **5.919 CCD** and an anchor (539 energy) about **5.024 CCD**. At the production prices and 394 CCD per USD, `technology` and `security` cost the buyer 0.788 CCD, `seo` and `business` 1.182 CCD, `ux-accessibility` 3.152 CCD and `screenshots` 3.94 CCD, all below the transfer fee. `performance` (5.91 CCD) is about equal to it. So every such payment loses money for the sponsor, and more once the anchor is added.
+- **No price floor is switched on.** `CONCORDIUM_MIN_PRICE_USD` exists and is tested but is `0` during the hackathon. The plan is below.
+- **Public node limits.** The service and the MCP server use Concordium's public testnet gRPC node and registry, which rate-limit per IP (HTTP 429). Under load, reads and anchors retry; they can be slow.
+- **A report's job id cannot be recovered if the connection drops before the `202` reaches the buyer.** The payment can already be settled. The job exists, but the buyer has no id for it. The hosted MCP server returns the id with every result so the buyer can fetch and verify it later; a lost response is not recoverable.
+- **Anchors take time.** A report is anchored in the background after it completes. Until the transaction is final, `verify` answers `pending` (with the transaction hash), never `valid`. A different report is `invalid` immediately, whatever the state of the anchor.
+- **Verification checks the agent as it is now.** If the agent is revoked, earlier reports stop verifying.
+
+## Go-live plan
+
+What it takes to move this from testnet to mainnet. The numbers come from the [ledger](docs/04-VERIFICATION-LEDGER.md) and [roadmap](docs/05-ROADMAP.md).
+
+1. **Mainnet accounts** A and B, with a real identity (Concordium ID).
+2. **Register on the mainnet registry** with the card hosted at `api.sitelenz.online`. This is a separate entry from the testnet one, which is not moved.
+3. **Price floor.** Set `CONCORDIUM_MIN_PRICE_USD` to about `0.02` once anchoring is batched (about `0.035` if every payment is anchored on its own), so each payment covers its fees.
+4. **Batched anchoring.** One RegisterData holding the Merkle root of many report hashes, each report keeping its path. Not built; reports are anchored one by one until then.
+5. **Sponsor monitoring.** `/health` reports a low sponsor balance, but nothing acts on it yet. Needs an external alert that treats a lasting `null` as an alarm.
+6. **CIS-8 Algorand binding** of the agent (planned; not built).
+7. **Hotfix on `main`, separate from this branch and only with approval:** (a) charge-then-refuse: a paid request whose body the route rejects, or a paid `GET` on a probe route, is settled and then answered 400 or 404, so the caller is charged and gets no job; (b) the advertised prices in the discovery files do not match the configured ones (the technology endpoint shows `$0.01` and charges `$0.002`). Both are fixed on this branch (see [open questions](docs/07-OPEN-QUESTIONS.md)) and neither has been applied to production.
+8. **Publish the MCP server to npm.**
+
+---
+
+## The service
+
+The rest of this file describes the service itself, which is the same with Concordium on or off.
 
 ---
 
@@ -28,14 +165,14 @@ Built for the [Algorand Global x402 Challenge](https://algorand.co/global-x402-c
 
 | Endpoint | Price | Crawl | What it returns |
 |---|---|---|---|
-| `technology` | $0.01 | lightweight | Framework/CMS/CDN/analytics/payments/CSS-framework/font detection with confidence scores |
-| `seo` | $0.01 | lightweight | Title, meta description, canonical, robots directives, Open Graph, Twitter Card, headings, image alt coverage, structured data, Lighthouse SEO score |
-| `security` | $0.01 | lightweight | HTTPS/mixed-content check, security headers (HSTS, CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy), security score |
-| `business` | $0.01 | lightweight | Business identity, contact/support/pricing signals, CTA detection, business model signals (SaaS/e-commerce/marketplace) |
-| `performance` | $0.02 | heavy (Playwright + Lighthouse) | Core Web Vitals (LCP, CLS, FCP, TBT, TTFB), page weight, resource inventory, third-party domain analysis |
-| `ux-accessibility` | $0.01 | heavy | Viewport config, navigation, forms, CTA presence, content/hero detection, mobile UX, reading experience, Lighthouse accessibility audit |
+| `technology` | $0.002 | lightweight | Framework/CMS/CDN/analytics/payments/CSS-framework/font detection with confidence scores |
+| `seo` | $0.003 | lightweight | Title, meta description, canonical, robots directives, Open Graph, Twitter Card, headings, image alt coverage, structured data, Lighthouse SEO score |
+| `security` | $0.002 | lightweight | HTTPS/mixed-content check, security headers (HSTS, CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy), security score |
+| `business` | $0.003 | lightweight | Business identity, contact/support/pricing signals, CTA detection, business model signals (SaaS/e-commerce/marketplace) |
+| `performance` | $0.015 | heavy (Playwright + Lighthouse) | Core Web Vitals (LCP, CLS, FCP, TBT, TTFB), page weight, resource inventory, third-party domain analysis |
+| `ux-accessibility` | $0.008 | heavy | Viewport config, navigation, forms, CTA presence, content/hero detection, mobile UX, reading experience, Lighthouse accessibility audit |
 | `screenshots` | $0.01 | heavy | Desktop (1280x720) + mobile (390x844) viewport screenshots, uploaded to Cloudinary |
-| `ai-summary` | $0.05 | heavy, all 6 analyzers | Crawls the URL, runs all six analyzers internally, and returns just the AI-generated summary/strengths/weaknesses/recommendations (not the analyzer sections themselves) |
+| `ai-summary` | $0.035 | heavy, all 6 analyzers | Crawls the URL, runs all six analyzers internally, and returns just the AI-generated summary/strengths/weaknesses/recommendations (not the analyzer sections themselves) |
 | `standard` | $0.40 | heavy, all 6 analyzers | Full report: all six analyzers (non-deep), a desktop screenshot, and an AI interpretation |
 | `full` | $0.80 | heavy, all 6 analyzers (deep) | Everything in `standard`, plus deep-mode signals on every analyzer (JS dependency tree, robots.txt/sitemap/hreflang, TLS/cookie audit, resource inventory/third-party analysis, nav/footer/pricing extraction), a mobile screenshot, and an expanded AI interpretation |
 
@@ -422,14 +559,14 @@ One var per `/v1/analyze/*` endpoint. Change the value and restart to reprice an
 
 | Variable | Description |
 |---|---|
-| `ANALYZE_PRICE_TECHNOLOGY` | Price for `POST /v1/analyze/technology` (suggested `0.01`) |
-| `ANALYZE_PRICE_SEO` | Price for `POST /v1/analyze/seo` (suggested `0.01`) |
-| `ANALYZE_PRICE_SECURITY` | Price for `POST /v1/analyze/security` (suggested `0.01`) |
-| `ANALYZE_PRICE_BUSINESS` | Price for `POST /v1/analyze/business` (suggested `0.01`) |
-| `ANALYZE_PRICE_UX_ACCESSIBILITY` | Price for `POST /v1/analyze/ux-accessibility` (suggested `0.01`) |
+| `ANALYZE_PRICE_TECHNOLOGY` | Price for `POST /v1/analyze/technology` (suggested `0.002`) |
+| `ANALYZE_PRICE_SEO` | Price for `POST /v1/analyze/seo` (suggested `0.003`) |
+| `ANALYZE_PRICE_SECURITY` | Price for `POST /v1/analyze/security` (suggested `0.002`) |
+| `ANALYZE_PRICE_BUSINESS` | Price for `POST /v1/analyze/business` (suggested `0.003`) |
+| `ANALYZE_PRICE_UX_ACCESSIBILITY` | Price for `POST /v1/analyze/ux-accessibility` (suggested `0.008`) |
 | `ANALYZE_PRICE_SCREENSHOTS` | Price for `POST /v1/analyze/screenshots` (suggested `0.01`) |
-| `ANALYZE_PRICE_PERFORMANCE` | Price for `POST /v1/analyze/performance` (suggested `0.02`) |
-| `ANALYZE_PRICE_AI_SUMMARY` | Price for `POST /v1/analyze/ai-summary` (suggested `0.05`) |
+| `ANALYZE_PRICE_PERFORMANCE` | Price for `POST /v1/analyze/performance` (suggested `0.015`) |
+| `ANALYZE_PRICE_AI_SUMMARY` | Price for `POST /v1/analyze/ai-summary` (suggested `0.035`) |
 | `ANALYZE_PRICE_STANDARD` | Price for `POST /v1/analyze/standard` (suggested `0.40`) |
 | `ANALYZE_PRICE_FULL` | Price for `POST /v1/analyze/full` (suggested `0.80`) |
 
@@ -470,6 +607,12 @@ One var per `/v1/analyze/*` endpoint. Change the value and restart to reprice an
 ## Deployment
 
 SiteLenz ships with a `Procfile` (`web: node dist/src/main.js`) for platforms like Railway or Render that build from a standard Node buildpack - run `npm run build` then deploy, with `npm run start:prod` as the local equivalent of the Procfile's command. All configuration is environment-driven, so moving from testnet to a live mainnet deployment only requires setting `NETWORK=mainnet` along with the corresponding `MAINNET_*` variables (node URL, facilitator URL, payout address, and USDC asset id); no code changes are needed to switch networks.
+
+---
+
+## History
+
+SiteLenz was first built for the [Algorand Global x402 Challenge](https://algorand.co/global-x402-challenge) and has run in production on Algorand USDC since. The Concordium entry on this branch adds to it; it does not replace it.
 
 ---
 
