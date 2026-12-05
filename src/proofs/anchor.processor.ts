@@ -65,8 +65,32 @@ export class ReportAnchorProcessor extends WorkerHost {
 
     // A transaction sent by an earlier attempt is waited for, not repeated.
     let txHash = row.reportHash === reportHash ? row.anchorTxHash : null;
+    let anchoredAt: Date | null = row.anchoredAt;
     if (txHash && (await this.isDead(txHash, job.data.submittedAt))) {
       txHash = null;
+    }
+    // The same content may already have an anchor, pending or final (a cached
+    // result gives the same report again). Share it instead of paying again;
+    // the first anchor's time stays the proof's time.
+    if (!txHash) {
+      const shared = await this.existingAnchor(analyzeJobId, reportHash);
+      if (shared?.anchorTxHash) {
+        txHash = shared.anchorTxHash;
+        anchoredAt = shared.anchoredAt;
+        await this.prisma.analyzeJob.update({
+          where: { id: analyzeJobId },
+          data: {
+            reportHash,
+            anchorTxHash: txHash,
+            anchorStatus: shared.anchorStatus,
+            anchoredAt: shared.anchoredAt,
+          },
+        });
+        this.logger.log(
+          `Job ${analyzeJobId} shares the anchor ${txHash} of job ${shared.id}`,
+        );
+        if (shared.anchorStatus === AnchorStatus.anchored) return;
+      }
     }
     if (!txHash) {
       ({ txHash } = await this.chain.submitRegisterData(payload));
@@ -91,7 +115,10 @@ export class ReportAnchorProcessor extends WorkerHost {
     }
     await this.prisma.analyzeJob.update({
       where: { id: analyzeJobId },
-      data: { anchorStatus: AnchorStatus.anchored, anchoredAt: new Date() },
+      data: {
+        anchorStatus: AnchorStatus.anchored,
+        anchoredAt: anchoredAt ?? new Date(),
+      },
     });
     this.logger.log(`Anchored job ${analyzeJobId}: tx ${txHash}`);
   }
@@ -115,6 +142,25 @@ export class ReportAnchorProcessor extends WorkerHost {
         `Cannot mark the anchor of job ${analyzeJobId} failed: ${updateError instanceof Error ? updateError.message : 'unknown error'}`,
       );
     }
+  }
+
+  /** Another job whose anchor holds exactly this hash, the oldest first. */
+  private existingAnchor(analyzeJobId: string, reportHash: string) {
+    return this.prisma.analyzeJob.findFirst({
+      where: {
+        id: { not: analyzeJobId },
+        reportHash,
+        anchorTxHash: { not: null },
+        anchorStatus: { in: [AnchorStatus.pending, AnchorStatus.anchored] },
+      },
+      orderBy: [{ anchoredAt: { sort: 'asc', nulls: 'last' } }],
+      select: {
+        id: true,
+        anchorTxHash: true,
+        anchorStatus: true,
+        anchoredAt: true,
+      },
+    });
   }
 
   /** True when an earlier transaction can no longer anchor anything. */

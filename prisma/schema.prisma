@@ -86,6 +86,9 @@ model AnalyzeJob {
   webhookDeliveries AnalyzeWebhookDelivery[]
 
   @@index([normalizedUrl, endpoint, status, createdAt])
+  // Verification finds an anchor by its content or by its transaction.
+  @@index([reportHash])
+  @@index([anchorTxHash])
   @@map("analyze_jobs")
 }
 

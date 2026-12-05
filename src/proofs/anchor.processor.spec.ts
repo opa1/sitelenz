@@ -28,6 +28,7 @@ const row = (overrides: Partial<AnalyzeJob> = {}) =>
     anchorStatus: 'pending',
     reportHash: null,
     anchorTxHash: null,
+    anchoredAt: null,
     ...overrides,
   }) as AnalyzeJob;
 
@@ -37,7 +38,19 @@ const registered: ChainTransaction = {
   transactionType: 'registerData',
 };
 
-function setup(stored: AnalyzeJob | null, hash = HASH) {
+/** Another job holding the same hash, when there is one. */
+interface Shared {
+  id: string;
+  anchorTxHash: string;
+  anchorStatus: 'pending' | 'anchored';
+  anchoredAt: Date | null;
+}
+
+function setup(
+  stored: AnalyzeJob | null,
+  hash = HASH,
+  shared: Shared | null = null,
+) {
   const writes: Record<string, unknown>[] = [];
   const write = jest.fn(({ data }: { data: Record<string, unknown> }) => {
     writes.push(data);
@@ -46,6 +59,7 @@ function setup(stored: AnalyzeJob | null, hash = HASH) {
   const prisma = {
     analyzeJob: {
       findUnique: jest.fn(() => Promise.resolve(stored)),
+      findFirst: jest.fn(() => Promise.resolve(shared)),
       update: write,
       updateMany: write,
     },
@@ -64,7 +78,7 @@ function setup(stored: AnalyzeJob | null, hash = HASH) {
     chain as unknown as ConcordiumClientAdapter,
     { hash: () => Promise.resolve(hash) } as unknown as ReportHashService,
   );
-  return { processor, chain, writes };
+  return { processor, chain, writes, prisma };
 }
 
 const queued = (
@@ -190,6 +204,82 @@ describe('ReportAnchorProcessor', () => {
     await processor.process(queued());
     expect(chain.submitRegisterData).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
+  });
+
+  describe('the same hash again', () => {
+    const FIRST = new Date('2026-12-01T16:00:00Z');
+    const anchored: Shared = {
+      id: 'job0',
+      anchorTxHash: 'tx0',
+      anchorStatus: 'anchored',
+      anchoredAt: FIRST,
+    };
+
+    it('reuses a final anchor: no transaction, the first time kept', async () => {
+      const { processor, chain, writes } = setup(row(), HASH, anchored);
+      await processor.process(queued());
+
+      expect(chain.submitRegisterData).not.toHaveBeenCalled();
+      expect(chain.waitForFinalization).not.toHaveBeenCalled();
+      expect(writes).toEqual([
+        {
+          reportHash: HASH,
+          anchorTxHash: 'tx0',
+          anchorStatus: 'anchored',
+          anchoredAt: FIRST,
+        },
+      ]);
+    });
+
+    it('shares a pending anchor and waits for it, without a new transaction', async () => {
+      const pending: Shared = {
+        ...anchored,
+        anchorStatus: 'pending',
+        anchoredAt: null,
+      };
+      const { processor, chain, writes } = setup(row(), HASH, pending);
+      await processor.process(queued());
+
+      expect(chain.submitRegisterData).not.toHaveBeenCalled();
+      expect(chain.waitForFinalization).toHaveBeenCalledWith('tx0', 60_000);
+      expect(writes[0]).toMatchObject({
+        anchorTxHash: 'tx0',
+        anchorStatus: 'pending',
+      });
+      expect(writes.at(-1)).toMatchObject({ anchorStatus: 'anchored' });
+    });
+
+    it('asks only about other jobs, and only anchors that are pending or final', async () => {
+      const { processor, prisma } = setup(row(), HASH, anchored);
+      await processor.process(queued());
+      expect(prisma.analyzeJob.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: { not: 'job1' },
+            reportHash: HASH,
+            anchorTxHash: { not: null },
+            anchorStatus: { in: ['pending', 'anchored'] },
+          },
+        }),
+      );
+    });
+
+    it('sends a new transaction when no other job has the hash', async () => {
+      const { processor, chain } = setup(row(), HASH, null);
+      await processor.process(queued());
+      expect(chain.submitRegisterData).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the job's own earlier transaction rather than another's", async () => {
+      const { processor, chain, prisma } = setup(
+        row({ reportHash: HASH, anchorTxHash: 'tx1' }),
+        HASH,
+        anchored,
+      );
+      await processor.process(queued({ submittedAt: Date.now() }));
+      expect(prisma.analyzeJob.findFirst).not.toHaveBeenCalled();
+      expect(chain.submitRegisterData).not.toHaveBeenCalled();
+    });
   });
 
   it('marks the anchor failed only after the last attempt', async () => {

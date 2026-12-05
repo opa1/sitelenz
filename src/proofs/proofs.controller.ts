@@ -17,7 +17,20 @@ const VALID_MEANS =
 const VERDICT_SCHEMA = {
   type: 'object' as const,
   properties: {
-    valid: { type: 'boolean' as const },
+    status: {
+      type: 'string' as const,
+      enum: ['valid', 'invalid', 'pending', 'not_anchored', 'unavailable'],
+      description:
+        'pending: the report matches but its anchor is not final yet; ask again after retryAfterSeconds.',
+    },
+    valid: {
+      type: 'boolean' as const,
+      nullable: true,
+      description:
+        'true proven, false disproven or never anchored, null not decided yet',
+    },
+    retryAfterSeconds: { type: 'number' as const },
+    blockHash: { type: 'string' as const, nullable: true },
     reasons: { type: 'array' as const, items: { type: 'string' as const } },
     reportHash: { type: 'string' as const, nullable: true },
     anchorTxHash: { type: 'string' as const, nullable: true },

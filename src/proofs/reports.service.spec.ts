@@ -117,6 +117,7 @@ describe('ReportsService.present', () => {
           anchorStatus: 'anchored',
           reportHash: 'h',
           anchorTxHash: 'tx',
+          anchoredAt: new Date('2026-12-01T16:00:00Z'),
         }),
       ),
     ).toEqual({
@@ -125,6 +126,7 @@ describe('ReportsService.present', () => {
         reportHash: 'h',
         anchorStatus: 'anchored',
         anchorTxHash: 'tx',
+        anchoredAt: '2026-12-01T16:00:00.000Z',
         explorerUrl: 'https://ccdexplorer.io/testnet/transaction/tx',
         agent: { tokenId: '1597', registry: '<12802,0>', network: 'testnet' },
       },
@@ -138,6 +140,7 @@ describe('ReportsService.present', () => {
     ).toMatchObject({
       anchorStatus: 'pending',
       anchorTxHash: null,
+      anchoredAt: null,
       explorerUrl: null,
       agent: { tokenId: null },
     });

@@ -25,6 +25,8 @@ export interface ProofBlock {
   reportHash: string | null;
   anchorStatus: AnchorStatus;
   anchorTxHash: string | null;
+  /** When the anchor was final. A shared anchor keeps its first time. */
+  anchoredAt: string | null;
   explorerUrl: string | null;
   agent: { tokenId: string | null; registry: string; network: string };
 }
@@ -91,6 +93,7 @@ export class ReportsService {
       reportHash: job.reportHash,
       anchorStatus: job.anchorStatus,
       anchorTxHash: job.anchorTxHash,
+      anchoredAt: job.anchoredAt ? job.anchoredAt.toISOString() : null,
       explorerUrl: this.explorerUrl(job.anchorTxHash),
       agent: this.agent(),
     };
