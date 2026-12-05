@@ -22,6 +22,10 @@ export default tseslint.config(
     },
   },
   {
+    // As at the repository root: either line ending is fine.
+    rules: { 'prettier/prettier': ['error', { endOfLine: 'auto' }] },
+  },
+  {
     // Tests: fakes are often async without awaiting, and node:test's test()
     // returns a promise the runner already tracks.
     files: ['src/**/*.test.ts', 'src/testkit.ts'],
