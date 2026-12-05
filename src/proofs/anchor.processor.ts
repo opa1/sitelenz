@@ -21,6 +21,11 @@ export const ANCHOR_FINALIZATION_TIMEOUT_MS = 60_000;
  * only after it can no longer be included: its 10 minute expiry plus slack.
  */
 export const ANCHOR_RESUBMIT_AFTER_MS = 12 * 60_000;
+/**
+ * A claim on a hash (a row carrying it with no transaction yet) older than this
+ * belongs to a worker that died mid-send. Far above any realistic send.
+ */
+export const ANCHOR_CLAIM_STALE_MS = 10 * 60_000;
 
 /**
  * Registers a report's hash on chain, signed by Account A. One at a time: the
@@ -124,31 +129,48 @@ export class ReportAnchorProcessor extends WorkerHost {
   }
 
   /**
-   * Shares another job's anchor for the same content, or sends one. Held under
-   * a lock on the hash, in the database, so that two workers (two instances)
-   * cannot both miss each other and send two transactions.
+   * Shares another job's anchor for the same content, or sends one.
+   *
+   * The chain send is never inside a database transaction: a transaction has a
+   * timeout, and one that closed under a send that then landed would be sent
+   * again. Instead, under a short lock on the hash, the job either links to an
+   * existing anchor or claims the hash (its row carries the hash with no
+   * transaction yet); another worker that finds a fresh claim waits and retries
+   * rather than sending. A claim older than ANCHOR_CLAIM_STALE_MS is a worker
+   * that died, and is ignored.
    */
-  private shareOrSend(
+  private async shareOrSend(
     job: Job<AnchorJobData>,
     analyzeJobId: string,
     reportHash: string,
     payload: string,
     dropped: string | null,
   ): Promise<{ txHash: string; anchoredAt: Date | null; final: boolean }> {
-    return this.prisma.$transaction(
+    // Chain reads happen here, outside the transaction below.
+    const excluded: string[] = dropped ? [dropped] : [];
+    for (let i = 0; i < 5; i++) {
+      const candidate = await this.existingAnchor(
+        this.prisma,
+        analyzeJobId,
+        reportHash,
+        excluded,
+      );
+      if (!candidate?.anchorTxHash) break;
+      if (!(await this.isRejected(candidate.anchorTxHash))) break;
+      // Rejected on chain: it will never prove anything, so it is not shared.
+      excluded.push(candidate.anchorTxHash);
+    }
+
+    const decision = await this.prisma.$transaction(
       async (db) => {
         await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${reportHash}))`;
         const shared = await this.existingAnchor(
           db,
           analyzeJobId,
           reportHash,
-          dropped,
+          excluded,
         );
-        // An anchor rejected on chain is not shared: it will never prove anything.
-        if (
-          shared?.anchorTxHash &&
-          !(await this.isRejected(shared.anchorTxHash))
-        ) {
+        if (shared?.anchorTxHash) {
           await db.analyzeJob.update({
             where: { id: analyzeJobId },
             data: {
@@ -158,46 +180,84 @@ export class ReportAnchorProcessor extends WorkerHost {
               anchoredAt: shared.anchoredAt,
             },
           });
-          // The wait for a shared transaction starts now, not at the epoch.
-          await job.updateData({ analyzeJobId, submittedAt: Date.now() });
-          this.logger.log(
-            `Job ${analyzeJobId} shares the anchor ${shared.anchorTxHash} of job ${shared.id}`,
-          );
-          return {
-            txHash: shared.anchorTxHash,
-            anchoredAt: shared.anchoredAt,
-            final: shared.anchorStatus === AnchorStatus.anchored,
-          };
+          return { kind: 'shared' as const, shared };
         }
-        const { txHash } = await this.chain.submitRegisterData(payload);
-        await job.updateData({ analyzeJobId, submittedAt: Date.now() });
+        const sending = await db.analyzeJob.findFirst({
+          where: {
+            id: { not: analyzeJobId },
+            reportHash,
+            anchorTxHash: null,
+            anchorStatus: AnchorStatus.pending,
+            updatedAt: { gt: new Date(Date.now() - ANCHOR_CLAIM_STALE_MS) },
+          },
+          select: { id: true },
+        });
+        if (sending) return { kind: 'busy' as const, by: sending.id };
+        // Claim the hash: the row now carries it, with no transaction yet.
         await db.analyzeJob.update({
           where: { id: analyzeJobId },
-          data: {
-            reportHash,
-            anchorTxHash: txHash,
-            anchorStatus: AnchorStatus.pending,
-          },
+          data: { reportHash, anchorStatus: AnchorStatus.pending },
         });
-        return { txHash, anchoredAt: null, final: false };
+        return { kind: 'claimed' as const };
       },
-      { timeout: 90_000, maxWait: 30_000 },
+      { timeout: 15_000, maxWait: 15_000 },
     );
+
+    if (decision.kind === 'busy') {
+      // BullMQ retries with a delay; by then the other worker has a transaction.
+      throw new Error(
+        `Job ${decision.by} is sending the anchor for this report; trying again later`,
+      );
+    }
+    if (decision.kind === 'shared') {
+      const { shared } = decision;
+      // The wait for a shared transaction starts now, not at the epoch.
+      await job.updateData({ analyzeJobId, submittedAt: Date.now() });
+      this.logger.log(
+        `Job ${analyzeJobId} shares the anchor ${shared.anchorTxHash} of job ${shared.id}`,
+      );
+      return {
+        txHash: shared.anchorTxHash as string,
+        anchoredAt: shared.anchoredAt,
+        final: shared.anchorStatus === AnchorStatus.anchored,
+      };
+    }
+
+    let txHash: string;
+    try {
+      ({ txHash } = await this.chain.submitRegisterData(payload));
+    } catch (err) {
+      // Nothing was sent: release the claim so another worker need not wait.
+      await this.prisma.analyzeJob
+        .update({ where: { id: analyzeJobId }, data: { reportHash: null } })
+        .catch(() => undefined);
+      throw err;
+    }
+    await job.updateData({ analyzeJobId, submittedAt: Date.now() });
+    await this.prisma.analyzeJob.update({
+      where: { id: analyzeJobId },
+      data: {
+        reportHash,
+        anchorTxHash: txHash,
+        anchorStatus: AnchorStatus.pending,
+      },
+    });
+    return { txHash, anchoredAt: null, final: false };
   }
 
   /** Another job whose anchor holds exactly this hash, the oldest first. */
   private existingAnchor(
-    db: Prisma.TransactionClient,
+    db: Pick<Prisma.TransactionClient, 'analyzeJob'>,
     analyzeJobId: string,
     reportHash: string,
-    dropped: string | null,
+    excluded: string[],
   ) {
     return db.analyzeJob.findFirst({
       where: {
         id: { not: analyzeJobId },
         reportHash,
-        // Never the transaction this job has just given up on.
-        anchorTxHash: dropped ? { not: dropped } : { not: null },
+        // Never a transaction this job has given up on, or one rejected on chain.
+        anchorTxHash: { not: null, notIn: excluded },
         anchorStatus: { in: [AnchorStatus.pending, AnchorStatus.anchored] },
       },
       orderBy: [{ anchoredAt: { sort: 'asc', nulls: 'last' } }],

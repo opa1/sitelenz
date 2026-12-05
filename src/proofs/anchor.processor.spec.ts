@@ -4,6 +4,7 @@ import type { PrismaService } from '../common/prisma/prisma.service';
 import type { ConcordiumClientAdapter } from '../concordium/concordium-client.adapter';
 import type { ChainTransaction } from '../concordium/concordium.types';
 import {
+  ANCHOR_CLAIM_STALE_MS,
   ANCHOR_RESUBMIT_AFTER_MS,
   ReportAnchorProcessor,
 } from './anchor.processor';
@@ -50,6 +51,10 @@ function setup(
   stored: AnalyzeJob | null,
   hash = HASH,
   shared: Shared | null = null,
+  /** Another job that has claimed the hash and is sending, if any. */
+  sending: { id: string } | null = null,
+  /** The longest a database transaction may run before it is closed. */
+  txTimeoutMs = Infinity,
 ) {
   const writes: Record<string, unknown>[] = [];
   const write = jest.fn(({ data }: { data: Record<string, unknown> }) => {
@@ -57,13 +62,28 @@ function setup(
     return Promise.resolve({ count: 1 });
   });
   const order: string[] = [];
+  const state = { insideTx: false, closedTx: 0 };
   const prisma: Record<string, unknown> = {
-    // The lock and everything under it run inside one transaction.
+    // The lock and the claim run inside one transaction, like Prisma's: one
+    // that runs past its timeout is closed and its work is lost.
     $transaction: jest.fn(async (fn: (db: unknown) => Promise<unknown>) => {
       order.push('begin');
-      const result = await fn(prisma);
-      order.push('commit');
-      return result;
+      state.insideTx = true;
+      let timer: NodeJS.Timeout | undefined;
+      const closed = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          state.closedTx++;
+          reject(new Error('Transaction already closed: timeout'));
+        }, txTimeoutMs);
+      });
+      try {
+        const result = await Promise.race([fn(prisma), closed]);
+        order.push('commit');
+        return result;
+      } finally {
+        state.insideTx = false;
+        clearTimeout(timer);
+      }
     }),
     $executeRaw: jest.fn(() => {
       order.push('lock');
@@ -71,15 +91,30 @@ function setup(
     }),
     analyzeJob: {
       findUnique: jest.fn(() => Promise.resolve(stored)),
-      findFirst: jest.fn(() => Promise.resolve(shared)),
+      // The claim lookup asks for rows with no transaction yet.
+      findFirst: jest.fn(
+        ({
+          where,
+        }: {
+          where: { anchorTxHash: null | { notIn?: string[] } };
+        }) => {
+          if (where.anchorTxHash === null) return Promise.resolve(sending);
+          // Like the database: a transaction in notIn is not returned.
+          const out = where.anchorTxHash.notIn ?? [];
+          return Promise.resolve(
+            shared && !out.includes(shared.anchorTxHash) ? shared : null,
+          );
+        },
+      ),
       update: write,
       updateMany: write,
     },
   };
   const chain = {
-    submitRegisterData: jest.fn((_payload: string) =>
-      Promise.resolve({ txHash: 'tx1' }),
-    ),
+    submitRegisterData: jest.fn((_payload: string) => {
+      order.push(state.insideTx ? 'send-inside-tx' : 'send');
+      return Promise.resolve({ txHash: 'tx1' });
+    }),
     waitForFinalization: jest.fn(() => Promise.resolve({})),
     getTransaction: jest.fn(
       (_tx?: string): Promise<ChainTransaction | undefined> =>
@@ -99,6 +134,7 @@ function setup(
       analyzeJob: { findFirst: jest.Mock };
     },
     order,
+    state,
   };
 }
 
@@ -132,6 +168,8 @@ describe('ReportAnchorProcessor', () => {
     );
     expect(chain.waitForFinalization).toHaveBeenCalledWith('tx1', 60_000);
     expect(writes).toEqual([
+      // the claim, then the transaction, then the proof
+      { reportHash: HASH, anchorStatus: 'pending' },
       { reportHash: HASH, anchorTxHash: 'tx1', anchorStatus: 'pending' },
       { anchorStatus: 'anchored', anchoredAt: expect.any(Date) as Date },
     ]);
@@ -278,7 +316,7 @@ describe('ReportAnchorProcessor', () => {
           where: {
             id: { not: 'job1' },
             reportHash: HASH,
-            anchorTxHash: { not: null },
+            anchorTxHash: { not: null, notIn: [] },
             anchorStatus: { in: ['pending', 'anchored'] },
           },
         }),
@@ -323,7 +361,7 @@ describe('ReportAnchorProcessor', () => {
       expect(prisma.analyzeJob.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            anchorTxHash: { not: 'old' },
+            anchorTxHash: { not: null, notIn: ['old'] },
           }) as unknown,
         }),
       );
@@ -345,14 +383,65 @@ describe('ReportAnchorProcessor', () => {
       expect(calls[0][0].submittedAt).toBeGreaterThanOrEqual(before);
     });
 
-    it('looks up and sends under one lock on the hash, in one transaction', async () => {
-      const { processor, order, chain } = setup(row(), HASH, null);
-      chain.submitRegisterData.mockImplementation(() => {
-        order.push('send');
-        return Promise.resolve({ txHash: 'tx1' });
-      });
+    it('looks up and claims under one lock; the chain send is outside the transaction', async () => {
+      const { processor, order, state } = setup(row(), HASH, null);
       await processor.process(queued());
-      expect(order.slice(0, 4)).toEqual(['begin', 'lock', 'send', 'commit']);
+      expect(order.slice(0, 4)).toEqual(['begin', 'lock', 'commit', 'send']);
+      expect(order).not.toContain('send-inside-tx');
+      expect(state.insideTx).toBe(false);
+    });
+
+    it('a send slower than the transaction timeout neither rolls back nor sends twice', async () => {
+      // The transaction is closed after 20 ms; the send takes 150 ms.
+      const { processor, chain, state, writes } = setup(
+        row(),
+        HASH,
+        null,
+        null,
+        20,
+      );
+      chain.submitRegisterData.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ txHash: 'tx1' }), 150),
+          ),
+      );
+      await processor.process(queued());
+      expect(state.closedTx).toBe(0);
+      expect(chain.submitRegisterData).toHaveBeenCalledTimes(1);
+      // The transaction hash was stored: a retry finds it and does not send.
+      expect(writes).toContainEqual({
+        reportHash: HASH,
+        anchorTxHash: 'tx1',
+        anchorStatus: 'pending',
+      });
+    });
+
+    it('another worker is sending this hash: waits for a retry, sends nothing', async () => {
+      const { processor, chain } = setup(row(), HASH, null, { id: 'job0' });
+      await expect(processor.process(queued())).rejects.toThrow(
+        /Job job0 is sending/,
+      );
+      expect(chain.submitRegisterData).not.toHaveBeenCalled();
+    });
+
+    it('only a fresh claim counts: the lookup ignores claims older than the stale limit', async () => {
+      const { processor, prisma } = setup(row(), HASH, null, null);
+      await processor.process(queued());
+      const calls = prisma.analyzeJob.findFirst.mock.calls as Array<
+        [{ where: { anchorTxHash: unknown; updatedAt?: { gt: Date } } }]
+      >;
+      const claim = calls.find(([a]) => a.where.anchorTxHash === null)?.[0];
+      const age = Date.now() - (claim?.where.updatedAt?.gt.getTime() ?? 0);
+      expect(age).toBeGreaterThan(ANCHOR_CLAIM_STALE_MS - 5_000);
+      expect(age).toBeLessThan(ANCHOR_CLAIM_STALE_MS + 5_000);
+    });
+
+    it('a send that fails releases the claim', async () => {
+      const { processor, chain, writes } = setup(row(), HASH, null);
+      chain.submitRegisterData.mockRejectedValue(new Error('429'));
+      await expect(processor.process(queued())).rejects.toThrow('429');
+      expect(writes.at(-1)).toEqual({ reportHash: null });
     });
 
     it("two workers with the same hash: the second finds the first one's anchor", async () => {
