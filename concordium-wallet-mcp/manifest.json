@@ -1,0 +1,119 @@
+{
+  "manifest_version": "0.3",
+  "name": "ccd-pay",
+  "display_name": "CCD Pay",
+  "version": "0.1.0",
+  "description": "A Concordium wallet for AI agents: pay x402 APIs in CCD, with spending caps and a check on who gets paid.",
+  "long_description": "CCD Pay lets Claude pay for x402 APIs from a Concordium wallet that you control, with limits you set.\n\nThree tools: wallet_status (balance, caps, what has been spent), check_payee (is this address a registered, Active agent with a valid badge in the Concordium Agent Registry?) and x402_fetch (make a request; if the server asks for payment in CCD, check the payee and your caps, sign locally, pay, and return the response with the transaction hash).\n\nUse a new, dedicated wallet and fund it with a small amount. The private key stays on your computer and is never shown to Claude. Only tested on Concordium testnet.",
+  "author": {
+    "name": "opa1",
+    "url": "https://github.com/opa1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/opa1/sitelenz"
+  },
+  "homepage": "https://github.com/opa1/sitelenz/tree/feat/concordium/concordium-wallet-mcp",
+  "documentation": "https://github.com/opa1/sitelenz/blob/feat/concordium/concordium-wallet-mcp/README.md",
+  "support": "https://github.com/opa1/sitelenz/issues",
+  "license": "MIT",
+  "keywords": ["concordium", "x402", "payments", "wallet", "agents", "ccd"],
+  "icon": "icon.png",
+  "privacy_policies": [
+    "https://github.com/opa1/sitelenz/blob/feat/concordium/concordium-wallet-mcp/README.md#privacy-and-network-use"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "CCD_ACCOUNT": "${user_config.account}",
+        "CCD_KEY": "${user_config.private_key}",
+        "CCD_NETWORK": "${user_config.network}",
+        "CCD_CAP_PER_CALL": "${user_config.cap_per_call}",
+        "CCD_CAP_DAILY": "${user_config.cap_daily}",
+        "CCD_CAP_TOTAL": "${user_config.cap_total}",
+        "CCD_ONLY_VERIFIED": "${user_config.only_verified}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "wallet_status",
+      "description": "Network, public address, balance, the three caps, what has been spent today and in total, and what is left."
+    },
+    {
+      "name": "check_payee",
+      "description": "Ask the Concordium Agent Registry whether an address is a registered, Active agent with a valid badge."
+    },
+    {
+      "name": "x402_fetch",
+      "description": "Make an HTTP request and, if the server asks for payment in CCD, pay it within your caps after checking the payee."
+    }
+  ],
+  "tools_generated": false,
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": {
+      "node": ">=22.0.0"
+    }
+  },
+  "user_config": {
+    "account": {
+      "type": "string",
+      "title": "Concordium account address",
+      "description": "The public address of the wallet to pay from (50 characters). Use a new, dedicated account.",
+      "required": true
+    },
+    "private_key": {
+      "type": "string",
+      "title": "Private key",
+      "description": "The account's signing key: 64 hexadecimal characters (the signKey from the wallet's exported key file). Masked in the settings screen, kept by Claude Desktop, and never shown to Claude.",
+      "sensitive": true,
+      "required": true
+    },
+    "network": {
+      "type": "string",
+      "title": "Network",
+      "description": "testnet (default, the only network this has been tested on) or mainnet (real money).",
+      "default": "testnet",
+      "required": false
+    },
+    "cap_per_call": {
+      "type": "number",
+      "title": "Per-call cap (CCD)",
+      "description": "The most any single payment may be. Larger offers are refused without signing.",
+      "default": 10,
+      "min": 0.000001,
+      "max": 1000000,
+      "required": false
+    },
+    "cap_daily": {
+      "type": "number",
+      "title": "Daily cap (CCD)",
+      "description": "The most that may be spent in one UTC calendar day. Must be at least the per-call cap.",
+      "default": 50,
+      "min": 0.000001,
+      "max": 1000000,
+      "required": false
+    },
+    "cap_total": {
+      "type": "number",
+      "title": "Total cap (CCD)",
+      "description": "The most that may be spent in all, since the spending ledger began. Must be at least the daily cap.",
+      "default": 200,
+      "min": 0.000001,
+      "max": 1000000,
+      "required": false
+    },
+    "only_verified": {
+      "type": "boolean",
+      "title": "Only pay verified agents",
+      "description": "On (recommended): pay only addresses that are registered, Active agents with a valid badge in the Concordium Agent Registry. Off: pay any address, within your caps.",
+      "default": true,
+      "required": false
+    }
+  }
+}
