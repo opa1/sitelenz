@@ -1,13 +1,13 @@
 {
   "manifest_version": "0.3",
   "name": "ccd-pay",
-  "display_name": "CCD Pay",
+  "display_name": "CCD Pay by SiteLenz",
   "version": "0.1.0",
-  "description": "A Concordium wallet for AI agents: pay x402 APIs in CCD, with spending caps and a check on who gets paid.",
-  "long_description": "CCD Pay lets Claude pay for x402 APIs from a Concordium wallet that you control, with limits you set.\n\nThree tools: wallet_status (balance, caps, what has been spent), check_payee (is this address a registered, Active agent with a valid badge in the Concordium Agent Registry?) and x402_fetch (make a request; if the server asks for payment in CCD, check the payee and your caps, sign locally, pay, and return the response with the transaction hash).\n\nUse a new, dedicated wallet and fund it with a small amount. The private key stays on your computer and is never shown to Claude. Only tested on Concordium testnet.",
+  "description": "A Concordium wallet for AI agents: pay x402 APIs in CCD, with your approval of every payment, spending caps and a check on who gets paid.",
+  "long_description": "CCD Pay by SiteLenz lets Claude pay for x402 APIs from a Concordium wallet that you control, with limits you set and your approval of every payment.\n\nFour tools: wallet_status (balance, caps, what has been spent), check_payee (is this address a registered, Active agent with a valid badge in the Concordium Agent Registry?), x402_fetch (make a request; if the server asks for payment in CCD it returns a quote and a one-time approval code, and pays nothing) and x402_pay (pays a quote, only after you have approved the exact amount and payee).\n\nUse a new, dedicated wallet and fund it with a small amount. The private key stays on your computer and is never shown to Claude. The spending caps are kept in a local file, not by the account. Only tested on Concordium testnet.",
   "author": {
-    "name": "opa1",
-    "url": "https://github.com/opa1"
+    "name": "SiteLenz",
+    "url": "https://sitelenz.online"
   },
   "repository": {
     "type": "git",
@@ -17,7 +17,14 @@
   "documentation": "https://github.com/opa1/sitelenz/blob/ccd-pay/concordium-wallet-mcp/README.md",
   "support": "https://github.com/opa1/sitelenz/issues",
   "license": "MIT",
-  "keywords": ["concordium", "x402", "payments", "wallet", "agents", "ccd"],
+  "keywords": [
+    "concordium",
+    "x402",
+    "payments",
+    "wallet",
+    "agents",
+    "ccd"
+  ],
   "icon": "icon.png",
   "privacy_policies": [
     "https://github.com/opa1/sitelenz/blob/ccd-pay/concordium-wallet-mcp/README.md"
@@ -27,7 +34,9 @@
     "entry_point": "server/index.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/server/index.js"],
+      "args": [
+        "${__dirname}/server/index.js"
+      ],
       "env": {
         "CCD_ACCOUNT": "${user_config.account}",
         "CCD_KEY": "${user_config.private_key}",
@@ -35,27 +44,35 @@
         "CCD_CAP_PER_CALL": "${user_config.cap_per_call}",
         "CCD_CAP_DAILY": "${user_config.cap_daily}",
         "CCD_CAP_TOTAL": "${user_config.cap_total}",
-        "CCD_ONLY_VERIFIED": "${user_config.only_verified}"
+        "CCD_ONLY_VERIFIED": "${user_config.only_verified}",
+        "CCD_ASK_BEFORE_PAY": "${user_config.ask_before_pay}"
       }
     }
   },
   "tools": [
     {
       "name": "wallet_status",
-      "description": "Network, public address, balance, the three caps, what has been spent today and in total, and what is left."
+      "description": "Network, public address, balance, the three caps, what has been spent today and in total, and what is left. Read-only."
     },
     {
       "name": "check_payee",
-      "description": "Ask the Concordium Agent Registry whether an address is a registered, Active agent with a valid badge."
+      "description": "Ask the Concordium Agent Registry whether an address is a registered, Active agent with a valid badge. Read-only; nothing is paid."
     },
     {
       "name": "x402_fetch",
-      "description": "Make an HTTP request and, if the server asks for payment in CCD, pay it within your caps after checking the payee."
+      "description": "Make an HTTP request. If the server asks for payment in CCD, returns a quote and a one-time approval code; it does not pay. (With \"Ask me before every payment\" off, it pays within your caps without asking.)"
+    },
+    {
+      "name": "x402_pay",
+      "description": "Pay a quote, only after you have approved the exact amount and payee. Needs the approval code and the exact amount."
     }
   ],
   "tools_generated": false,
   "compatibility": {
-    "platforms": ["darwin", "win32"],
+    "platforms": [
+      "darwin",
+      "win32"
+    ],
     "runtimes": {
       "node": ">=22.0.0"
     }
@@ -102,7 +119,7 @@
     "cap_total": {
       "type": "number",
       "title": "Total cap (CCD)",
-      "description": "The most that may be spent in all, since the spending ledger began. Must be at least the daily cap.",
+      "description": "The most that may be spent in all, since this extension's local spending ledger began. It is not a lifetime limit: deleting the ledger file starts the count again. Must be at least the daily cap.",
       "default": 200,
       "min": 0.000001,
       "max": 1000000,
@@ -112,6 +129,13 @@
       "type": "boolean",
       "title": "Only pay verified agents",
       "description": "On (recommended): pay only addresses that are registered, Active agents with a valid badge in the Concordium Agent Registry. Off: pay any address, within your caps.",
+      "default": true,
+      "required": false
+    },
+    "ask_before_pay": {
+      "type": "boolean",
+      "title": "Ask me before every payment",
+      "description": "On (recommended): Claude shows you a quote with the exact amount and payee and pays only after you approve it. Off: the extension pays within your caps without asking, and some models may decline to use it.",
       "default": true,
       "required": false
     }
