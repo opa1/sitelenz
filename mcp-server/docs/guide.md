@@ -26,7 +26,7 @@ Then ask it to call `sitelenz_identity` to check the status and badge of SiteLen
 
 | Free tool | Arguments | Result |
 | --- | --- | --- |
-| `list_endpoints` | None | Analysis types and advertised prices |
+| `list_endpoints` | None | Analysis types and prices. Each endpoint lists its USD price and, under `concordium`, the CCD amount the offer asks (in microCCD and CCD), price floor included |
 | `sitelenz_identity` | None | Registry entry, wallet, and badge |
 | `get_job` | `endpoint`, `analyzeJobId` | Analysis job status |
 | `get_result` | `endpoint`, `analyzeJobId` | Completed report and proof, when available |
@@ -51,7 +51,7 @@ Each analysis tool takes a single `url` argument containing an HTTPS URL. Pass t
 <h2 id="payments">Run a paid analysis</h2>
 
 1. Call an analysis tool without payment to get a quote. The quote appears in `structuredContent` with `isError: true`, which signals that payment is required.
-2. Use a client with a Concordium testnet x402 v2 signer. Review the recipient and quoted amount in `accepts`. The amount is in microCCD. **1 CCD equals 1,000,000 microCCD.**
+2. Use a client with a Concordium testnet x402 v2 signer. Review the recipient and quoted amount in `accepts`. The amount is in microCCD and is the amount that will be checked: if the deployment has a price floor (`CONCORDIUM_MIN_PRICE_USD`), the quote is already raised to it, and `list_endpoints` shows the same figure. A cheap endpoint can therefore cost more CCD than its USD price suggests. **1 CCD equals 1,000,000 microCCD.**
 3. Sign the offer externally and retry the same tool call with the payment payload in `params._meta["x402/payment"]`. Keep your wallet key and recovery phrase in your wallet.
 4. Use `get_job` and `get_result` with the returned job ID. If the payment is pending, call `get_payment_status` with the transaction hash and the original status token if provided. Check its status before submitting another payment.
 

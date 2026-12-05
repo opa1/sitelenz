@@ -114,11 +114,35 @@ curl -s -X POST https://staging.sitelenz.online/v1/analyze/technology \
 
 To buy a report with an agent, use the [MCP server](mcp-server/README.md): it holds your demo account's key locally, checks SiteLenz's badge first, and will not spend more than `MAX_PER_CALL_CCD` (400) or `MAX_PER_SESSION_CCD` (600).
 
+## Pricing in CCD
+
+A Concordium payment is the endpoint's USD price, raised to a floor if one is set, converted at **394 CCD per USD** (`CONCORDIUM_PRICE_UNITS_PER_USD`). The floor is `CONCORDIUM_MIN_PRICE_USD`; it applies to the Concordium offer only, per endpoint, as the higher of the two prices. The Algorand USDC offer is never changed. The 402 answer, the discovery files, `GET /v1/analyze`, the MCP spend-cap check and the payment check all use the same amount.
+
+**Why a floor.** The sponsor pays the network fee on every payment, and a report is anchored with a second transaction. Measured on Concordium testnet on 5 Dec 2026, a sponsored transfer costs about **5.919 CCD** and an anchor (539 energy) about **5.024 CCD**, about 10.94 CCD together. The fee follows the chain's exchange rate (5.49 CCD for a transfer on 28 Nov, 5.92 CCD on 5 Dec), so these are dated measurements, not constants. Six endpoints are priced below the transfer fee alone, so without a floor each payment loses the sponsor money.
+
+| Endpoint | USD | CCD, no floor | CCD, floor 0.035 USD |
+|---|---|---|---|
+| `technology`, `security` | 0.002 | 0.788 | **13.79** |
+| `seo`, `business` | 0.003 | 1.182 | **13.79** |
+| `ux-accessibility` | 0.008 | 3.152 | **13.79** |
+| `screenshots` | 0.01 | 3.94 | **13.79** |
+| `performance` | 0.015 | 5.91 | **13.79** |
+| `ai-summary` | 0.035 | 13.79 | 13.79 |
+| `standard` | 0.40 | 157.6 | 157.6 |
+| `full` | 0.80 | 315.2 | 315.2 |
+
+**Today.** The floor is `0` on staging, so the offer for `technology` is 0.788 CCD, below the fee. The floor is built and tested, and was checked on a local flag-on build at both `0` and `0.035` (the 402 amounts above are what that build returned). It is not switched on anywhere.
+
+**Margin at 0.035 USD.** The floor of 13.79 CCD covers the transfer (5.919 CCD) with 7.87 CCD to spare, and the transfer plus a per-report anchor (10.943 CCD) with about 2.85 CCD to spare, which is 0.0072 USD at 394 CCD per USD. That margin moves with the fee.
+
+**Batched anchoring** (one transaction holding the Merkle root of many reports; not built) would take the anchor off each payment, so the floor could drop toward **0.02 USD** (7.88 CCD): the transfer fee plus a share of an anchor, with about 1.96 CCD to spare at the 5 Dec fee. Until it is built, 0.035 is the floor to use.
+
+---
+
 ## Honest limits
 
 - **Testnet only.** The Concordium entry runs on `staging.sitelenz.online` with test CCD. Production (`api.sitelenz.online`) does not have these features and has not been touched.
-- **On the cheapest endpoints the network fee is higher than the price.** Measured on testnet on 5 Dec 2026: a sponsored transfer costs about **5.919 CCD** and an anchor (539 energy) about **5.024 CCD**. At the production prices and 394 CCD per USD, `technology` and `security` cost the buyer 0.788 CCD, `seo` and `business` 1.182 CCD, `ux-accessibility` 3.152 CCD and `screenshots` 3.94 CCD, all below the transfer fee. `performance` (5.91 CCD) is about equal to it. So every such payment loses money for the sponsor, and more once the anchor is added.
-- **No price floor is switched on.** `CONCORDIUM_MIN_PRICE_USD` exists and is tested but is `0` during the hackathon. The plan is below.
+- **Without a price floor the cheapest endpoints lose money.** On staging the floor is `0`, so `technology` costs the buyer 0.788 CCD while a sponsored transfer costs the sponsor about 5.919 CCD (measured 5 Dec 2026). With the planned floor of 0.035 USD it is 13.79 CCD. See [Pricing in CCD](#pricing-in-ccd). The floor is built and tested but not switched on.
 - **Public node limits.** The service and the MCP server use Concordium's public testnet gRPC node and registry, which rate-limit per IP (HTTP 429). Under load, reads and anchors retry; they can be slow.
 - **A report's job id cannot be recovered if the connection drops before the `202` reaches the buyer.** The payment can already be settled. The job exists, but the buyer has no id for it. The hosted MCP server returns the id with every result so the buyer can fetch and verify it later; a lost response is not recoverable.
 - **Anchors take time.** A report is anchored in the background after it completes. Until the transaction is final, `verify` answers `pending` (with the transaction hash), never `valid`. A different report is `invalid` immediately, whatever the state of the anchor.

@@ -11,7 +11,7 @@ The public endpoint is `https://<deployment-domain>/mcp`. It runs on Vercel and 
 
 If the Vercel Git deployment runs Prisma or `nest build`, check **Settings → Build and Deployment → Root Directory**. Set it to `mcp-server` and redeploy. The CLI's `--cwd` option sets the working directory for that CLI run.
 
-Free tools work without a wallet. Analysis tools return the API's CCD testnet payment offer to an unsigned caller. An x402 client that supports Concordium can sign the offer and retry the same call with `_meta["x402/payment"]`. SiteLenz verifies payment before starting the job. The client can fetch the result and proof with `get_job` and `get_result`. If payment is still pending, use `get_payment_status` with the original transaction hash and, when provided, the private status token. Keep this token private.
+Free tools work without a wallet. `list_endpoints` shows each endpoint's CCD amount, including any price floor, next to its USD price; the quote you get from an unpaid call is the same amount. Analysis tools return the API's CCD testnet payment offer to an unsigned caller. An x402 client that supports Concordium can sign the offer and retry the same call with `_meta["x402/payment"]`. SiteLenz verifies payment before starting the job. The client can fetch the result and proof with `get_job` and `get_result`. If payment is still pending, use `get_payment_status` with the original transaction hash and, when provided, the private status token. Keep this token private.
 
 An ordinary MCP client can display the quote. Automatic paid calls require a compatible external signer. The hosted endpoint does not provide checkout or wallet setup.
 
