@@ -13,14 +13,14 @@
     "type": "git",
     "url": "https://github.com/opa1/sitelenz"
   },
-  "homepage": "https://github.com/opa1/sitelenz/tree/feat/concordium/concordium-wallet-mcp",
-  "documentation": "https://github.com/opa1/sitelenz/blob/feat/concordium/concordium-wallet-mcp/README.md",
+  "homepage": "https://github.com/opa1/sitelenz/tree/ccd-pay/concordium-wallet-mcp",
+  "documentation": "https://github.com/opa1/sitelenz/blob/ccd-pay/concordium-wallet-mcp/README.md",
   "support": "https://github.com/opa1/sitelenz/issues",
   "license": "MIT",
   "keywords": ["concordium", "x402", "payments", "wallet", "agents", "ccd"],
   "icon": "icon.png",
   "privacy_policies": [
-    "https://github.com/opa1/sitelenz/blob/feat/concordium/concordium-wallet-mcp/README.md#privacy-and-network-use"
+    "https://github.com/opa1/sitelenz/blob/ccd-pay/concordium-wallet-mcp/README.md"
   ],
   "server": {
     "type": "node",

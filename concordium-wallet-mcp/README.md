@@ -1,5 +1,13 @@
 # CCD Pay: a Concordium wallet for AI agents
 
+## Install
+
+Download `ccd-pay.mcpb` from the release page: **https://github.com/opa1/sitelenz/releases/tag/ccd-pay-v0.1.0**
+
+SHA-256 of `ccd-pay.mcpb` (version 0.1.0): `896b689b9759eb0a05ccbfe47c867d3535477a940ac9c45ffff8d10944dfacf1`
+
+Check it before installing: `shasum -a 256 ccd-pay.mcpb` (macOS) or `Get-FileHash ccd-pay.mcpb -Algorithm SHA256` (Windows PowerShell). Then double-click the file, or in Claude Desktop open Settings, Extensions, Advanced settings, Install Extension. Settings, security advice and the limits of this version are below. **Testnet only: use a new, dedicated wallet funded with little.**
+
 CCD Pay is a Claude Desktop extension (`.mcpb`) that lets Claude pay for [x402](https://www.x402.org) APIs in CCD from a Concordium wallet **you** control, inside limits you set. It checks who is being paid before it signs, refuses anything over your caps, and keeps a local record of what it has spent.
 
 > **Status: tested on Concordium testnet only.** Mainnet can be selected in the settings, but it has not been tested, and it uses real money. See [What is and is not verified](#what-is-and-is-not-verified).
