@@ -53,11 +53,12 @@ async function start(
   prices: Record<string, number>,
   concordium: boolean,
   baseUrl = BASE,
+  overrides: Partial<typeof CONCORDIUM> = {},
 ): Promise<NestFastifyApplication> {
   const config = {
     publicBaseUrl: baseUrl,
     concordiumEnabled: concordium,
-    concordium: { ...CONCORDIUM, enabled: concordium },
+    concordium: { ...CONCORDIUM, ...overrides, enabled: concordium },
     analyzePrices: prices,
     network: 'testnet',
     activeNetworkConfig: {
@@ -240,5 +241,61 @@ describe('with Concordium on', () => {
         expect(configured).toContain(price);
       }
     }
+  });
+});
+
+describe('with Concordium on and a price floor', () => {
+  let app: NestFastifyApplication;
+  beforeAll(async () => {
+    app = await start(STAGING_PRICES, true, STAGING, { minPriceUsd: 0.035 });
+  });
+  afterAll(() => app.close());
+
+  const get = async (url: string) =>
+    (
+      await app.inject({
+        method: 'GET',
+        url,
+        headers: { host: 'localhost:3002' },
+      })
+    ).body;
+
+  it('shows the floored CCD amount in the catalog, next to the unfloored USD price', async () => {
+    const { endpoints } = JSON.parse(await get('/v1/analyze')) as {
+      endpoints: Array<{
+        path: string;
+        price: string;
+        concordium: { amount: string; amountCcd: string };
+      }>;
+    };
+    const technology = endpoints.find((e) => e.path.endsWith('/technology'));
+    expect(technology).toMatchObject({
+      price: '$0.0015',
+      concordium: { amount: '13790000', amountCcd: '13.79' },
+    });
+    // above the floor: unchanged
+    const full = endpoints.find((e) => e.path.endsWith('/full'));
+    expect(full?.concordium.amount).toBe('492500000');
+  });
+
+  it('shows it in llms.txt and the discovery json, and leaves the Algorand prices alone', async () => {
+    const text = await get('/llms.txt');
+    expect(text).toContain('POST /v1/analyze/technology - $0.0015 (13.79 CCD)');
+    const mcp = JSON.parse(await get('/.well-known/mcp.json')) as {
+      concordium: { prices: Array<{ endpoint: string; microCcd: string }> };
+    };
+    expect(
+      mcp.concordium.prices.find((p) => p.endpoint.endsWith('/technology'))
+        ?.microCcd,
+    ).toBe('13790000');
+    expect(await get('/.well-known/x402')).toContain(
+      String.fromCharCode(34) +
+        'amount' +
+        String.fromCharCode(34) +
+        ':' +
+        String.fromCharCode(34) +
+        '1500' +
+        String.fromCharCode(34),
+    );
   });
 });

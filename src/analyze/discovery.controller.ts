@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { AppConfigService } from '../config';
+import { concordiumAmount, formatMicro } from '../x402/atomic-amount';
 import { withAnalyzePrices } from './analyze-endpoint-catalog';
 
 interface AnalyzeEndpointSummary {
@@ -11,6 +12,8 @@ interface AnalyzeEndpointSummary {
   description: string;
   async: true;
   resultPath: string;
+  /** Only with Concordium on: what the CCD offer asks, floor included. */
+  concordium?: { asset: string; amount: string; amountCcd: string };
 }
 
 interface AnalyzeCatalogDocument {
@@ -61,8 +64,21 @@ export class DiscoveryController {
           description,
           async: true,
           resultPath: `/v1/analyze/${name}/:id/result`,
+          ...(this.appConfigService.concordiumEnabled
+            ? { concordium: this.concordiumOffer(price) }
+            : {}),
         }),
       ),
+    };
+  }
+
+  private concordiumOffer(priceUsd: number) {
+    const concordium = this.appConfigService.concordium;
+    const amount = concordiumAmount(priceUsd, concordium);
+    return {
+      asset: concordium.asset,
+      amount,
+      amountCcd: formatMicro(amount),
     };
   }
 }

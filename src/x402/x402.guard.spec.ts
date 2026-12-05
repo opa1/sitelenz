@@ -322,6 +322,19 @@ describe('X402Guard with Concordium', () => {
       // Algorand is never affected.
       expect(accepts[0]).toEqual(off.accepts[0]);
     });
+
+    it('a payment for the unfloored amount is refused, and nothing is settled', async () => {
+      const { guard, concordium } = await build(true, { minPriceUsd: 0.02 });
+      const { accepts } = await challenge(guard);
+      expect(accepts[1].amount).toBe('2000000');
+      const { result } = call(
+        guard,
+        paymentFor({ ...accepts[1], amount: '1000000' }),
+      );
+      await expect(result).rejects.toBeDefined();
+      expect(concordium.verify).not.toHaveBeenCalled();
+      expect(concordium.settle).not.toHaveBeenCalled();
+    });
   });
 
   describe('routing', () => {

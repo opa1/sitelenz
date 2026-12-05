@@ -24,7 +24,7 @@ import {
 import { runWithSubmissionListener } from '../concordium/submission-context';
 import { createStatusToken } from '../concordium/status-token';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
-import { toAtomicAmount } from './atomic-amount';
+import { concordiumAmount } from './atomic-amount';
 import { createValidationPipe } from '../common/pipes/validation-pipe';
 import { CreateAnalyzeJobDto } from '../analyze/dto/create-analyze-job.dto';
 import { setPaymentRecord } from './payment-record';
@@ -457,10 +457,7 @@ export class X402Guard implements CanActivate {
       payTo: concordium.sitelenzAccount,
       network: concordium.network as Network,
       price: {
-        amount: toAtomicAmount(
-          Math.max(priceUsd, concordium.minPriceUsd),
-          concordium.priceUnitsPerUsd,
-        ),
+        amount: concordiumAmount(priceUsd, concordium),
         asset: concordium.asset,
       },
       maxTimeoutSeconds: concordium.maxTimeoutSeconds,

@@ -1,4 +1,5 @@
 import type { ConcordiumConfig } from '../config/configuration';
+import { concordiumAmount, formatMicro } from '../x402/atomic-amount';
 
 /**
  * Prices and Concordium sections for the discovery outputs. Every price comes
@@ -48,7 +49,13 @@ export interface ConcordiumDiscovery {
     unitsPerUsd: number;
     minPriceUsd: number;
   };
-  prices: Array<{ endpoint: string; usd: string; ccd: string }>;
+  prices: Array<{
+    endpoint: string;
+    usd: string;
+    /** What the Concordium offer asks, in micro-units; floored. */
+    microCcd: string;
+    ccd: string;
+  }>;
   agent: {
     tokenId: string;
     registry: string;
@@ -58,13 +65,6 @@ export interface ConcordiumDiscovery {
   agentCard: string;
   mcp: string;
   proofs: { stored: string; verify: string };
-}
-
-/** CCD for a USD price, with the same floor and units the payment uses. */
-function ccdPrice(usd: number, config: ConcordiumConfig): string {
-  const effective = Math.max(usd, config.minPriceUsd);
-  const ccd = (effective * config.priceUnitsPerUsd) / 1_000_000;
-  return String(Number(ccd.toFixed(6)));
 }
 
 /** Returned only for a deployment with Concordium on. */
@@ -87,7 +87,8 @@ export function concordiumDiscovery(
     prices: LLMS_ORDER.map((endpoint) => ({
       endpoint: `/v1/analyze/${endpoint}`,
       usd: dollars(prices[endpoint]),
-      ccd: ccdPrice(prices[endpoint], config),
+      microCcd: concordiumAmount(prices[endpoint], config),
+      ccd: formatMicro(concordiumAmount(prices[endpoint], config)),
     })),
     agent: {
       tokenId: config.agentTokenId,
