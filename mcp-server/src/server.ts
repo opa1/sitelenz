@@ -12,6 +12,8 @@ import {
 } from './core.js';
 
 import { ENDPOINTS, type Endpoint } from './endpoints.js';
+import { enrichResult } from './report.js';
+import { verifyReport } from './verify.js';
 
 type ServerDependencies = {
   fetcher?: typeof fetch;
@@ -184,7 +186,7 @@ export function createServer(
                   endpoint,
                   state.analyzeJobId,
                 );
-                return enrichResult(result, identity);
+                return enrichResult(result, identity, state.analyzeJobId);
               }
               await new Promise((resolve) =>
                 setTimeout(resolve, config.pollMs),
@@ -203,30 +205,9 @@ export function createServer(
         if (typeof job.analyzeJobId !== 'string')
           throw new Error('Paid request did not return an analyzeJobId');
         const result = await waitForResult(endpoint, job.analyzeJobId);
-        return enrichResult(result, identity);
+        return enrichResult(result, identity, job.analyzeJobId);
       },
     );
-  }
-
-  function enrichResult(
-    result: unknown,
-    identity: Awaited<ReturnType<typeof checkIdentity>>,
-  ) {
-    const report = asObject(result);
-    const payer = asObject(report.payerIdentity);
-    return {
-      result: report,
-      proof: report.proof ?? null,
-      payerIdentityProviderLine:
-        typeof payer.statement === 'string'
-          ? payer.statement
-          : 'Payer identity provider: unavailable in this result',
-      agentIdentity: {
-        tokenId: identity.tokenId,
-        badgeValid: identity.badgeValid,
-        agentWallet: identity.agentWallet,
-      },
-    };
   }
 
   server.registerTool(
@@ -311,17 +292,22 @@ export function createServer(
     'verify_report',
     {
       description:
-        'Verify a report and its proof block against the Concordium testnet anchor. Free.',
-      inputSchema: { report: z.record(z.unknown()) },
+        'Verify a report against its Concordium testnet anchor. Give the job id from a paid tool, or the full report. If the anchor is not final yet this waits up to 20 seconds and then returns status "pending" with the transaction hash; a pending anchor is never reported as invalid. Free.',
+      inputSchema: {
+        analyzeJobId: z.string().min(1).optional(),
+        report: z.record(z.unknown()).optional(),
+      },
     },
-    async ({ report }: { report: Record<string, unknown> }) => {
+    async (input: {
+      analyzeJobId?: string;
+      report?: Record<string, unknown>;
+    }) => {
       try {
-        const { body } = await request('/v1/proofs/verify', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(report),
+        const verdict = await verifyReport(input, async (path, init) => {
+          const { response, body } = await request(path, init);
+          return { status: response.status, body };
         });
-        return content(body, config.key);
+        return content(verdict, config.key);
       } catch (error) {
         return failure(error, config.key);
       }

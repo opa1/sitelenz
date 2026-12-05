@@ -31,7 +31,7 @@ Then ask it to call `sitelenz_identity` to check the status and badge of SiteLen
 | `get_job` | `endpoint`, `analyzeJobId` | Analysis job status |
 | `get_result` | `endpoint`, `analyzeJobId` | Completed report and proof, when available |
 | `get_payment_status` | `txHash`, optional `statusToken` | Payment status and, with the original token, the job ID when available |
-| `verify_report` | `report` | Verification result for the full report including its proof |
+| `verify_report` | `analyzeJobId` or `report` | Verification result. A pending anchor is waited for (up to 20 s), then returned as `pending` with its transaction hash; never as invalid |
 
 Each analysis tool takes a single `url` argument containing an HTTPS URL. Pass the endpoint name in the right column to `get_job` and `get_result`.
 
@@ -63,4 +63,4 @@ Regular MCP clients can request a quote. Completing a paid call requires a compa
 
 **My client returns a quote instead of a report.** Check whether the client can sign and attach a Concordium x402 payment.
 
-**My report proof is pending.** Retrieve the report again after the anchor has settled, then pass the complete report to `verify_report`.
+**My report proof is pending.** `verify_report` waits up to 20 seconds for the anchor and then answers `status: "pending"` with the transaction hash. Call it again with the same job id a few seconds later.

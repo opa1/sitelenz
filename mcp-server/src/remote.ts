@@ -4,6 +4,7 @@ import type { PaymentPayload } from '@x402/core/types';
 import { z } from 'zod';
 import { ENDPOINTS } from './endpoints.js';
 import { checkIdentity, registryMcpCall } from './registry.js';
+import { verifyReport } from './verify.js';
 
 const API = 'https://staging.sitelenz.online';
 const REGISTRY = 'https://agent-registry-mcp.concordium.com/mcp';
@@ -74,11 +75,21 @@ export function createRemoteServer(fetcher: typeof fetch = fetch) {
     { headers: statusToken ? { 'X-Status-Token': statusToken } : {} },
   )));
   server.registerTool('verify_report', {
-    description: 'Verify a report against its Concordium testnet proof for free.',
-    inputSchema: { report: z.record(z.unknown()) },
-  }, async ({ report }) => apiOutput(await request('/v1/proofs/verify', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report),
-  })));
+    description: 'Verify a report against its Concordium testnet anchor, for free. Give the job id (analyzeJobId) or the full report. If the anchor is not final yet this waits up to 20 seconds, then returns status "pending" with the transaction hash; a pending anchor is never reported as invalid.',
+    inputSchema: {
+      analyzeJobId: jobInput.analyzeJobId.optional(),
+      report: z.record(z.unknown()).optional(),
+    },
+  }, async (input) => {
+    try {
+      return output(await verifyReport(input, async (path, init) => {
+        const response = await request(path, init);
+        return { status: response.status, body: await response.json().catch(() => null) };
+      }));
+    } catch (error) {
+      return { ...output({ message: error instanceof Error ? error.message : 'Verification failed.' }), isError: true };
+    }
+  });
   server.registerTool('sitelenz_identity', {
     description: 'Read SiteLenz’s verified Concordium testnet registry entry.',
   }, async () => output(await checkIdentity(registryCall)));

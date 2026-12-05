@@ -59,7 +59,7 @@ The server selects only `exact` native CCD on Concordium testnet. Other networks
 
 The free tools are `list_endpoints`, `get_job`, `get_result`, `verify_report`, and `sitelenz_identity`. The paid tools are `analyze_technology`, `analyze_seo`, `analyze_security`, `analyze_business`, `analyze_performance`, `analyze_ux_accessibility`, `analyze_screenshots`, `analyze_ai_summary`, `analyze_standard`, and `analyze_full`.
 
-Paid tools accept a site URL and optional webhook URL, return the completed report and proof block, and include the payer identity provider statement when the report has one. Use `verify_report` with the returned `result` object to verify that report independently.
+Paid tools accept a site URL and optional webhook URL, return the completed report and proof block, and include the payer identity provider statement when the report has one. Paid tools also return the `analyzeJobId`. Use `verify_report` with that job id, or with the full report, to verify it: it compares the report with the on-chain anchor first, waits up to 20 seconds if the anchor is still pending, and then answers `pending` (with the transaction hash) rather than invalid.
 
 ## Claude Desktop
 
