@@ -345,8 +345,23 @@ describe('ProofVerificationService: no anchor', () => {
     });
   });
 
+  it('a failed anchor whose content is anchored by another job: that anchor proves it', async () => {
+    const { service } = setup({
+      job: storedJob({
+        anchorStatus: 'failed',
+        anchorTxHash: null,
+        reportHash: null,
+      }),
+    });
+    await expect(service.verifyStored('job1')).resolves.toMatchObject({
+      status: 'valid',
+      anchorTxHash: TX,
+    });
+  });
+
   it('a failed anchor: not_anchored, naming the failure', async () => {
     const { service, chain } = setup({
+      recorded: [],
       job: storedJob({
         anchorStatus: 'failed',
         anchorTxHash: null,

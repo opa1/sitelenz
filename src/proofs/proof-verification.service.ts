@@ -92,7 +92,12 @@ export class ProofVerificationService {
       return this.verdict('not_anchored', ['not_anchored'], { reportHash });
     }
     if (job.anchorStatus === AnchorStatus.failed) {
-      return this.verdict('not_anchored', ['anchor_failed'], { reportHash });
+      // Its own anchoring gave up, but identical content may be anchored by
+      // another job: the same hash on chain proves this report too.
+      const other = await this.recordedAnchor(reportHash);
+      return other
+        ? this.check(reportHash, other)
+        : this.verdict('not_anchored', ['anchor_failed'], { reportHash });
     }
     if (!job.anchorTxHash) {
       return this.verdict('pending', ['anchor_queued'], { reportHash });

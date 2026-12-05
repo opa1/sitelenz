@@ -56,7 +56,19 @@ function setup(
     writes.push(data);
     return Promise.resolve({ count: 1 });
   });
-  const prisma = {
+  const order: string[] = [];
+  const prisma: Record<string, unknown> = {
+    // The lock and everything under it run inside one transaction.
+    $transaction: jest.fn(async (fn: (db: unknown) => Promise<unknown>) => {
+      order.push('begin');
+      const result = await fn(prisma);
+      order.push('commit');
+      return result;
+    }),
+    $executeRaw: jest.fn(() => {
+      order.push('lock');
+      return Promise.resolve(1);
+    }),
     analyzeJob: {
       findUnique: jest.fn(() => Promise.resolve(stored)),
       findFirst: jest.fn(() => Promise.resolve(shared)),
@@ -69,8 +81,9 @@ function setup(
       Promise.resolve({ txHash: 'tx1' }),
     ),
     waitForFinalization: jest.fn(() => Promise.resolve({})),
-    getTransaction: jest.fn((): Promise<ChainTransaction | undefined> =>
-      Promise.resolve(registered),
+    getTransaction: jest.fn(
+      (_tx?: string): Promise<ChainTransaction | undefined> =>
+        Promise.resolve(registered),
     ),
   };
   const processor = new ReportAnchorProcessor(
@@ -78,7 +91,15 @@ function setup(
     chain as unknown as ConcordiumClientAdapter,
     { hash: () => Promise.resolve(hash) } as unknown as ReportHashService,
   );
-  return { processor, chain, writes, prisma };
+  return {
+    processor,
+    chain,
+    writes,
+    prisma: prisma as never as typeof prisma & {
+      analyzeJob: { findFirst: jest.Mock };
+    },
+    order,
+  };
 }
 
 const queued = (
@@ -262,6 +283,88 @@ describe('ReportAnchorProcessor', () => {
           },
         }),
       );
+    });
+
+    it('does not share an anchor that was rejected on chain: sends its own', async () => {
+      const { processor, chain } = setup(row(), HASH, anchored);
+      chain.getTransaction.mockImplementation((tx: string) =>
+        Promise.resolve(
+          tx === 'tx0'
+            ? {
+                txHash: 'tx0',
+                status: 'finalized',
+                transactionType: 'transfer',
+              }
+            : registered,
+        ),
+      );
+      await processor.process(queued());
+      expect(chain.submitRegisterData).toHaveBeenCalledTimes(1);
+    });
+
+    it('never picks again the transaction it has just given up on', async () => {
+      const { processor, chain, prisma } = setup(
+        row({ reportHash: HASH, anchorTxHash: 'old' }),
+        HASH,
+        null,
+      );
+      chain.getTransaction.mockImplementation((tx: string) =>
+        Promise.resolve(
+          tx === 'old'
+            ? {
+                txHash: 'old',
+                status: 'finalized',
+                transactionType: 'transfer',
+              }
+            : registered,
+        ),
+      );
+      await processor.process(queued());
+      expect(prisma.analyzeJob.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            anchorTxHash: { not: 'old' },
+          }) as unknown,
+        }),
+      );
+      expect(chain.submitRegisterData).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts the wait for a shared pending anchor now, not at the epoch', async () => {
+      const pending: Shared = {
+        ...anchored,
+        anchorStatus: 'pending',
+        anchoredAt: null,
+      };
+      const { processor } = setup(row(), HASH, pending);
+      const job = queued();
+      const before = Date.now();
+      await processor.process(job);
+      const calls = (job.updateData as unknown as jest.Mock).mock
+        .calls as Array<[{ submittedAt: number }]>;
+      expect(calls[0][0].submittedAt).toBeGreaterThanOrEqual(before);
+    });
+
+    it('looks up and sends under one lock on the hash, in one transaction', async () => {
+      const { processor, order, chain } = setup(row(), HASH, null);
+      chain.submitRegisterData.mockImplementation(() => {
+        order.push('send');
+        return Promise.resolve({ txHash: 'tx1' });
+      });
+      await processor.process(queued());
+      expect(order.slice(0, 4)).toEqual(['begin', 'lock', 'send', 'commit']);
+    });
+
+    it("two workers with the same hash: the second finds the first one's anchor", async () => {
+      // The lock serialises them: after the first commits, the second's lookup sees it.
+      const { processor, chain } = setup(row(), HASH, {
+        id: 'job0',
+        anchorTxHash: 'tx0',
+        anchorStatus: 'pending',
+        anchoredAt: null,
+      });
+      await processor.process(queued());
+      expect(chain.submitRegisterData).not.toHaveBeenCalled();
     });
 
     it('sends a new transaction when no other job has the hash', async () => {
