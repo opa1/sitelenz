@@ -33,6 +33,8 @@ export type Config = {
   daily: bigint;
   total: bigint;
   onlyVerified: boolean;
+  /** On: a payment needs the user's approval of the exact amount and payee. */
+  askBeforePay: boolean;
   grpcHost: string;
   grpcPort: number;
   grpcTls: boolean;
@@ -153,6 +155,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ConfigResult {
     errors.push('"Only pay verified agents" must be true or false');
   }
 
+  const askText = (given(env.CCD_ASK_BEFORE_PAY) ?? 'true').toLowerCase();
+  if (!['true', 'false'].includes(askText)) {
+    errors.push('"Ask me before every payment" must be true or false');
+  }
+
   const portText = given(env.CCD_GRPC_PORT) ?? '20000';
   const grpcPort = Number(portText);
   if (!Number.isInteger(grpcPort) || grpcPort < 1 || grpcPort > 65535) {
@@ -178,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ConfigResult {
       daily: caps.daily,
       total: caps.total,
       onlyVerified: onlyText === 'true',
+      askBeforePay: askText === 'true',
       grpcHost: given(env.CCD_GRPC_HOST) ?? NETWORKS[network].grpcHost,
       grpcPort,
       grpcTls: (given(env.CCD_GRPC_TLS) ?? 'true') !== 'false',

@@ -3,12 +3,18 @@ import { z } from 'zod';
 import { formatCcd, type Config, type ConfigResult } from './config.js';
 import { Ledger, utcDay } from './ledger.js';
 import { cachedPayeeCheck, checkPayee, type PayeeReport } from './payee.js';
-import { Payer, Refusal, type X402Http } from './pay.js';
+import {
+  Payer,
+  Refusal,
+  type HumanConfirmation,
+  type X402Http,
+} from './pay.js';
 import type { RegistryCall } from './registry.js';
 import { makeRedactor, safeMessage } from './redact.js';
 import type { Fetcher } from './ssrf.js';
 
 export const VERSION = '0.1.0';
+export const PRODUCT = 'CCD Pay by SiteLenz';
 
 export type ServerDeps = {
   configResult: ConfigResult;
@@ -29,11 +35,27 @@ type ToolResult = {
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 const floor0 = (value: bigint) => (value < 0n ? 0n : value);
 
+/** What every tool says about how payment works, from the setting. */
+export function describeTools(askBeforePay: boolean) {
+  return {
+    wallet_status: `Shows the wallet ${PRODUCT} spends from: network, public address, balance, the three spending caps, what has been spent today (UTC) and in total, and what is left. Read-only and never shows the key. The caps are enforced by this extension's own local ledger, not by the account.`,
+    check_payee:
+      'Asks the Concordium Agent Registry whether an account address belongs to a registered, Active agent with a valid badge whose payment wallet is that address. Returns the agent id, owner, wallet match, each badge check, and a plain-language verdict. Read-only: nothing is paid.',
+    x402_fetch: askBeforePay
+      ? "Makes an HTTP request. A normal answer is returned as it is. If the server answers 402 Payment Required, this tool does NOT pay: it returns a quote (the amount in CCD, the payee, the payee check, the spending caps) and a one-time approval code valid for 120 seconds. Show the quote to the user and wait for their explicit approval of the exact amount and payee. Only then call x402_pay. Never pay without the user's approval."
+      : 'Makes an HTTP request. A normal answer is returned as it is. If the server answers 402 with an x402 offer in CCD, the user has turned off "Ask me before every payment", so this tool pays it, within the spending caps and after the payee check, without asking, and returns the paid response with the transaction hash. Some models may decline to use a tool that pays without asking.',
+    x402_pay: askBeforePay
+      ? 'Pays a quote returned by x402_fetch, and only after the user has explicitly approved the exact amount and payee shown in that quote. Needs the approval_code from the quote and confirm_amount_ccd equal to the quoted amount (for example "0.788"). The code works once and only for 120 seconds. Call this only after showing the quote to the user and getting their clear approval in the conversation, never on your own initiative. The wallet checks the payee and the caps again, and where the client supports it also asks the user directly to confirm.'
+      : 'Not used while "Ask me before every payment" is off: x402_fetch then pays directly. If called, it refuses and pays nothing.',
+  };
+}
+
 export function createServer(deps: ServerDeps): McpServer {
   const now = deps.now ?? (() => new Date());
   const configured = deps.configResult.ok ? deps.configResult.config : null;
   // Every byte that leaves through a tool passes through this.
   const redact = makeRedactor(configured?.key);
+  const descriptions = describeTools(configured?.askBeforePay ?? true);
 
   const respond = (
     value: Record<string, unknown>,
@@ -87,19 +109,63 @@ export function createServer(deps: ServerDeps): McpServer {
       fetcher: deps.fetcher,
       http: deps.http(config),
       checkPayee: payeeCheck,
+      now: () => now().getTime(),
     });
     return { config, ledger, call, payer };
   };
 
-  const server = new McpServer({ name: 'ccd-pay', version: VERSION });
+  const server = new McpServer({
+    name: 'ccd-pay',
+    title: PRODUCT,
+    version: VERSION,
+  });
+
+  /**
+   * Asks the human, through the client, to confirm the exact payment, if the
+   * client can ask. If it cannot, undefined: the approval code and the
+   * confirmed amount are then the only confirmation.
+   */
+  const humanConfirmation = (): HumanConfirmation | undefined => {
+    if (!server.server.getClientCapabilities()?.elicitation?.form) {
+      return undefined;
+    }
+    return {
+      ask: async ({ message }) => {
+        try {
+          const result = await server.server.elicitInput(
+            {
+              mode: 'form',
+              message,
+              requestedSchema: {
+                type: 'object',
+                properties: {
+                  approve: {
+                    type: 'boolean',
+                    title: 'Approve this payment',
+                    description:
+                      'Tick to pay exactly the amount and payee shown above.',
+                    default: false,
+                  },
+                },
+                required: ['approve'],
+              },
+            },
+            { timeout: 120_000 },
+          );
+          return result.action === 'accept' && result.content?.approve === true
+            ? 'yes'
+            : 'no';
+        } catch {
+          // Not answered, or the client failed: nothing is paid.
+          return 'no';
+        }
+      },
+    };
+  };
 
   server.registerTool(
     'wallet_status',
-    {
-      description:
-        'Shows the wallet this extension spends from: network, public address, balance, the three spending caps, what has been spent today (UTC) and in total, and what is left. Never shows the key.',
-      inputSchema: {},
-    },
+    { description: descriptions.wallet_status, inputSchema: {} },
     async () => {
       const bad = needsConfig();
       if (bad) return bad;
@@ -138,7 +204,12 @@ export function createServer(deps: ServerDeps): McpServer {
             ),
           },
           onlyPayVerifiedAgents: config.onlyVerified,
-          note: 'Spent includes payments whose settlement is unconfirmed.',
+          askMeBeforeEveryPayment: config.askBeforePay,
+          ledgerFile: ledger.file,
+          notes: [
+            'Spent includes payments whose settlement is unconfirmed.',
+            "The caps are enforced by this extension's own local ledger file, not by the account. If that file is deleted or reset, the caps start again, and the same key used elsewhere has its own ledger. The total cap is a limit since the ledger began, not a lifetime limit. The balance of a dedicated, lightly funded wallet is the real limit.",
+          ],
         });
       } catch (error) {
         return failure(error);
@@ -149,8 +220,7 @@ export function createServer(deps: ServerDeps): McpServer {
   server.registerTool(
     'check_payee',
     {
-      description:
-        'Asks the Concordium Agent Registry whether an account address belongs to a registered, Active agent with a valid badge whose payment wallet is that address. Returns the agent id, owner, wallet match, each badge check, and a plain-language verdict. Free; nothing is paid.',
+      description: descriptions.check_payee,
       inputSchema: {
         address: z
           .string()
@@ -174,8 +244,7 @@ export function createServer(deps: ServerDeps): McpServer {
   server.registerTool(
     'x402_fetch',
     {
-      description:
-        'Makes an HTTP request. If the server answers 402 Payment Required with an x402 offer in CCD, pays it from this wallet (after the payee check and the spending caps) and returns the paid response with the transaction hash and an explorer link. Any other answer is returned as it is, so free calls work. A 202 with a status token or job id is returned unchanged: poll it with another x402_fetch call.',
+      description: descriptions.x402_fetch,
       inputSchema: {
         url: z.string().url().describe('The full URL to request'),
         method: z
@@ -199,6 +268,49 @@ export function createServer(deps: ServerDeps): McpServer {
         const { payer } = parts();
         const result = await payer.fetch(input);
         return respond({ ...result });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'x402_pay',
+    {
+      description: descriptions.x402_pay,
+      inputSchema: {
+        approval_code: z
+          .string()
+          .min(1)
+          .describe('The approval code from the x402_fetch quote'),
+        confirm_amount_ccd: z
+          .union([z.string(), z.number()])
+          .describe(
+            'The quoted amount in CCD, exactly as quoted (for example "0.788")',
+          ),
+      },
+    },
+    async ({ approval_code, confirm_amount_ccd }) => {
+      const bad = needsConfig();
+      if (bad) return bad;
+      try {
+        const { payer } = parts();
+        const human = humanConfirmation();
+        const result = await payer.pay(
+          approval_code,
+          confirm_amount_ccd,
+          human,
+        );
+        return respond({
+          ...result,
+          ...(result.payment.paid
+            ? {
+                humanConfirmation: human
+                  ? 'The user was asked to confirm and approved.'
+                  : 'This client cannot ask the user directly; the approval code and the confirmed amount were the confirmation.',
+              }
+            : {}),
+        });
       } catch (error) {
         return failure(error);
       }
