@@ -138,6 +138,8 @@ export interface ConcordiumConfig {
   registryNetwork: string;
   agentTokenId: string;
   explorerBase: string;
+  /** The hosted SiteLenz MCP server, advertised in discovery. */
+  mcpUrl: string;
 }
 
 export default (): AppConfiguration => ({
@@ -224,6 +226,8 @@ export default (): AppConfiguration => ({
     agentTokenId: process.env.CONCORDIUM_AGENT_TOKEN_ID ?? '',
     explorerBase:
       process.env.CONCORDIUM_EXPLORER_BASE ?? 'https://ccdexplorer.io/testnet',
+    mcpUrl:
+      process.env.SITELENZ_MCP_URL ?? 'https://mcp-staging.sitelenz.online/mcp',
   },
   identity: {
     cacheTtlSeconds: Number(process.env.IDENTITY_CACHE_TTL_SECONDS ?? 600),

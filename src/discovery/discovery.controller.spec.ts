@@ -8,9 +8,26 @@ import fastifyStatic from '@fastify/static';
 import { AppConfigService } from '../config';
 import { DiscoveryController } from './discovery.controller';
 
+const PRICES = {
+  technology: 0.01,
+  seo: 0.01,
+  security: 0.01,
+  business: 0.01,
+  'ux-accessibility': 0.01,
+  screenshots: 0.01,
+  performance: 0.02,
+  'ai-summary': 0.05,
+  standard: 0.4,
+  full: 0.8,
+};
+
 const appConfig = (publicBaseUrl: string) => ({
   provide: AppConfigService,
-  useValue: { publicBaseUrl, concordiumEnabled: false },
+  useValue: {
+    publicBaseUrl,
+    concordiumEnabled: false,
+    analyzePrices: PRICES,
+  },
 });
 
 describe('DiscoveryController', () => {

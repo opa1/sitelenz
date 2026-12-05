@@ -3,6 +3,16 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppConfigService } from '../config';
+import { CONCORDIUM_TESTNET_NETWORK_ID } from '../config/configuration';
+import {
+  concordiumDiscovery,
+  concordiumLlmsSection,
+  dollars,
+  LLMS_ORDER,
+  priceRange,
+  type ConcordiumDiscovery,
+  type EndpointPrices,
+} from './discovery-content';
 import {
   AGENT_CARD_V2_FILE,
   loadRegisteredAgentCard,
@@ -15,7 +25,11 @@ const PRODUCT_DESCRIPTION =
 
 // /.well-known/agent.json and /.well-known/agent-card.json return the same
 // document - some agents probe for the -card variant.
-const agentCardDocument = (baseUrl: string) => ({
+const agentCardDocument = (
+  baseUrl: string,
+  prices: EndpointPrices,
+  concordium?: ConcordiumDiscovery,
+) => ({
   name: PRODUCT_NAME,
   version: '2.0.0',
   description: PRODUCT_DESCRIPTION,
@@ -45,13 +59,30 @@ const agentCardDocument = (baseUrl: string) => ({
   },
   pricing: {
     currency: 'USDC',
-    min: 0.01,
-    max: 0.8,
+    ...priceRange(prices),
     model: 'pay-per-request',
   },
+  ...(concordium ? { concordium } : {}),
 });
 
-const llmsDocument = (baseUrl: string) => `# SiteLenz - Website Intelligence API
+const ENDPOINT_LINES: Record<string, string> = {
+  full: 'All analyzers deep mode + mobile screenshot + expanded AI',
+  standard: 'All analyzers + desktop screenshot + AI summary',
+  'ai-summary': 'Crawls URL, returns AI executive summary only',
+  performance: 'Lighthouse, Core Web Vitals, page weight, third-party analysis',
+  technology: 'Framework, CMS, CDN, analytics, payment provider detection',
+  seo: 'Meta tags, Open Graph, headings, structured data, robots',
+  security: 'Security headers, TLS certificate, HTTPS, mixed content',
+  business: 'Business name, contact, social links, pricing signals, CTA',
+  'ux-accessibility': 'Viewport, navigation, forms, accessibility score',
+  screenshots: 'Desktop + mobile screenshots via headless Chromium',
+};
+
+const llmsDocument = (
+  baseUrl: string,
+  prices: EndpointPrices,
+  concordium?: ConcordiumDiscovery,
+) => `# SiteLenz - Website Intelligence API
 
 ${PRODUCT_DESCRIPTION}
 
@@ -68,16 +99,7 @@ ${PRODUCT_DESCRIPTION}
 
 GET /v1/analyze - returns full catalog with prices
 
-POST /v1/analyze/full - $0.80 - All analyzers deep mode + mobile screenshot + expanded AI
-POST /v1/analyze/standard - $0.40 - All analyzers + desktop screenshot + AI summary
-POST /v1/analyze/ai-summary - $0.05 - Crawls URL, returns AI executive summary only
-POST /v1/analyze/performance - $0.02 - Lighthouse, Core Web Vitals, page weight, third-party analysis
-POST /v1/analyze/technology - $0.01 - Framework, CMS, CDN, analytics, payment provider detection
-POST /v1/analyze/seo - $0.01 - Meta tags, Open Graph, headings, structured data, robots
-POST /v1/analyze/security - $0.01 - Security headers, TLS certificate, HTTPS, mixed content
-POST /v1/analyze/business - $0.01 - Business name, contact, social links, pricing signals, CTA
-POST /v1/analyze/ux-accessibility - $0.01 - Viewport, navigation, forms, accessibility score
-POST /v1/analyze/screenshots - $0.01 - Desktop + mobile screenshots via headless Chromium
+${LLMS_ORDER.map((name) => `POST /v1/analyze/${name} - ${dollars(prices[name])} - ${ENDPOINT_LINES[name]}`).join('\n')}
 
 ## Request format
 
@@ -109,7 +131,56 @@ Current network visible at GET /health.
 
 Full OpenAPI spec: ${baseUrl}/docs-json
 Interactive docs: ${baseUrl}/docs
-`;
+${concordium ? concordiumLlmsSection(concordium) : ''}`;
+
+const MCP_TOOLS = [
+  {
+    name: 'analyze_full',
+    description: 'Full deep website analysis',
+    endpoint: 'full',
+  },
+  {
+    name: 'analyze_standard',
+    description: 'Standard website analysis',
+    endpoint: 'standard',
+  },
+  {
+    name: 'analyze_ai_summary',
+    description: 'AI executive summary of website',
+    endpoint: 'ai-summary',
+  },
+  {
+    name: 'analyze_performance',
+    description: 'Lighthouse and Core Web Vitals',
+    endpoint: 'performance',
+  },
+  {
+    name: 'analyze_technology',
+    description: 'Technology stack detection',
+    endpoint: 'technology',
+  },
+  { name: 'analyze_seo', description: 'SEO analysis', endpoint: 'seo' },
+  {
+    name: 'analyze_security',
+    description: 'Security headers and TLS audit',
+    endpoint: 'security',
+  },
+  {
+    name: 'analyze_business',
+    description: 'Business signals extraction',
+    endpoint: 'business',
+  },
+  {
+    name: 'analyze_ux',
+    description: 'UX and accessibility audit',
+    endpoint: 'ux-accessibility',
+  },
+  {
+    name: 'analyze_screenshots',
+    description: 'Desktop and mobile screenshots',
+    endpoint: 'screenshots',
+  },
+] as const;
 
 /**
  * Public, free, unauthenticated discovery endpoints that agents (and the x402
@@ -123,13 +194,23 @@ Interactive docs: ${baseUrl}/docs
 export class DiscoveryController {
   private readonly baseUrl: string;
   private readonly ogImageUrl: string;
+  private readonly prices: EndpointPrices;
+  /** Only with Concordium on; nothing about it is built otherwise. */
+  private readonly concordium?: ConcordiumDiscovery;
   /** The committed card's bytes; only while Concordium is enabled. */
   private readonly registeredCard?: Buffer;
 
   constructor(appConfig: AppConfigService) {
     this.baseUrl = appConfig.publicBaseUrl;
     this.ogImageUrl = `${this.baseUrl}/og-image.png`;
+    this.prices = appConfig.analyzePrices;
     if (appConfig.concordiumEnabled) {
+      this.concordium = concordiumDiscovery(
+        appConfig.concordium,
+        this.baseUrl,
+        this.prices,
+        CONCORDIUM_TESTNET_NETWORK_ID,
+      );
       this.registeredCard = loadRegisteredAgentCard(
         this.baseUrl,
         AGENT_CARD_V2_FILE,
@@ -214,6 +295,15 @@ export class DiscoveryController {
       ogImage: this.ogImageUrl,
       payment: 'x402 on Algorand (USDC)',
       endpoints: 10,
+      ...(this.concordium
+        ? {
+            concordium: {
+              network: this.concordium.network,
+              agentCard: this.concordium.agentCard,
+              mcp: this.concordium.mcp,
+            },
+          }
+        : {}),
     };
   }
 
@@ -272,7 +362,7 @@ export class DiscoveryController {
     <li><a href="/.well-known/x402">/.well-known/x402</a> (x402 Bazaar Manifest)</li>
     <li><a href="/llms.txt">/llms.txt</a> (LLM Instructions)</li>
     <li><a href="/health">/health</a> (Service Health)</li>
-  </ul>
+${this.concordium ? `    <li><a href="/.well-known/agent-card.v2.json">/.well-known/agent-card.v2.json</a> (Concordium registered Agent Card)</li>\n    <li><a href="${this.concordium.mcp}">${this.concordium.mcp}</a> (MCP server)</li>\n` : ''}  </ul>
 </body>
 </html>`;
   }
@@ -280,7 +370,7 @@ export class DiscoveryController {
   @Get('llms.txt')
   @Header('Content-Type', 'text/plain; charset=utf-8')
   llmsTxt(): string {
-    return llmsDocument(this.baseUrl);
+    return llmsDocument(this.baseUrl, this.prices, this.concordium);
   }
 
   @Get('.well-known/ai-plugin.json')
@@ -290,7 +380,7 @@ export class DiscoveryController {
       name_for_human: PRODUCT_NAME,
       name_for_model: 'sitelenz',
       description_for_human: PRODUCT_DESCRIPTION,
-      description_for_model: `${PRODUCT_DESCRIPTION} All endpoints require x402 payment in USDC on Algorand. Submit a URL to any endpoint, poll for completion, then retrieve structured results. Endpoints range from $0.01 (single analyzer) to $0.80 (full deep analysis). Use GET /v1/analyze to discover all endpoints and prices.`,
+      description_for_model: `${PRODUCT_DESCRIPTION} All endpoints require x402 payment in USDC on Algorand. Submit a URL to any endpoint, poll for completion, then retrieve structured results. Endpoints range from ${dollars(priceRange(this.prices).min)} (single analyzer) to ${dollars(priceRange(this.prices).max)} (full deep analysis). Use GET /v1/analyze to discover all endpoints and prices.${this.concordium ? ` Payment can also be made in ${this.concordium.paymentOption.asset} on Concordium (${this.concordium.network}); see ${this.baseUrl}/llms.txt.` : ''}`,
       auth: {
         type: 'none',
       },
@@ -306,7 +396,7 @@ export class DiscoveryController {
 
   @Get('.well-known/agent.json')
   agent() {
-    return agentCardDocument(this.baseUrl);
+    return agentCardDocument(this.baseUrl, this.prices, this.concordium);
   }
 
   /**
@@ -318,7 +408,9 @@ export class DiscoveryController {
    */
   @Get('.well-known/agent-card.json')
   agentCard(@Res({ passthrough: true }) reply: FastifyReply) {
-    if (!this.registeredCard) return agentCardDocument(this.baseUrl);
+    if (!this.registeredCard) {
+      return agentCardDocument(this.baseUrl, this.prices, this.concordium);
+    }
     reply
       .header('Content-Type', 'application/json')
       .header('Cache-Control', 'no-transform');
@@ -333,68 +425,13 @@ export class DiscoveryController {
       version: '2.0.0',
       protocol: 'x402',
       baseUrl: this.baseUrl,
-      tools: [
-        {
-          name: 'analyze_full',
-          description: 'Full deep website analysis',
-          endpoint: '/v1/analyze/full',
-          price: '$0.80',
-        },
-        {
-          name: 'analyze_standard',
-          description: 'Standard website analysis',
-          endpoint: '/v1/analyze/standard',
-          price: '$0.40',
-        },
-        {
-          name: 'analyze_ai_summary',
-          description: 'AI executive summary of website',
-          endpoint: '/v1/analyze/ai-summary',
-          price: '$0.05',
-        },
-        {
-          name: 'analyze_performance',
-          description: 'Lighthouse and Core Web Vitals',
-          endpoint: '/v1/analyze/performance',
-          price: '$0.02',
-        },
-        {
-          name: 'analyze_technology',
-          description: 'Technology stack detection',
-          endpoint: '/v1/analyze/technology',
-          price: '$0.01',
-        },
-        {
-          name: 'analyze_seo',
-          description: 'SEO analysis',
-          endpoint: '/v1/analyze/seo',
-          price: '$0.01',
-        },
-        {
-          name: 'analyze_security',
-          description: 'Security headers and TLS audit',
-          endpoint: '/v1/analyze/security',
-          price: '$0.01',
-        },
-        {
-          name: 'analyze_business',
-          description: 'Business signals extraction',
-          endpoint: '/v1/analyze/business',
-          price: '$0.01',
-        },
-        {
-          name: 'analyze_ux',
-          description: 'UX and accessibility audit',
-          endpoint: '/v1/analyze/ux-accessibility',
-          price: '$0.01',
-        },
-        {
-          name: 'analyze_screenshots',
-          description: 'Desktop and mobile screenshots',
-          endpoint: '/v1/analyze/screenshots',
-          price: '$0.01',
-        },
-      ],
+      tools: MCP_TOOLS.map(({ name, description, endpoint }) => ({
+        name,
+        description,
+        endpoint: `/v1/analyze/${endpoint}`,
+        price: dollars(this.prices[endpoint]),
+      })),
+      ...(this.concordium ? { concordium: this.concordium } : {}),
     };
   }
 }

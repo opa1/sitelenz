@@ -43,7 +43,32 @@ async function start(concordiumEnabled: boolean, publicBaseUrl: string) {
     providers: [
       {
         provide: AppConfigService,
-        useValue: { publicBaseUrl, concordiumEnabled },
+        useValue: {
+          publicBaseUrl,
+          concordiumEnabled,
+          // The prices the baselines were captured with.
+          analyzePrices: {
+            technology: 0.002,
+            seo: 0.003,
+            security: 0.002,
+            business: 0.003,
+            'ux-accessibility': 0.008,
+            screenshots: 0.01,
+            performance: 0.015,
+            'ai-summary': 0.035,
+            standard: 0.4,
+            full: 0.8,
+          },
+          concordium: {
+            asset: 'CCD',
+            sitelenzAccount: 'A',
+            priceUnitsPerUsd: 394000000,
+            minPriceUsd: 0,
+            registryNetwork: 'testnet',
+            agentTokenId: '1597',
+            mcpUrl: 'https://mcp.example/mcp',
+          },
+        },
       },
     ],
   }).compile();
