@@ -209,10 +209,11 @@ jobs:
 
       - name: The proof routes answer
         run: |
-          # An unknown job reads the new anchor columns; an empty report is invalid.
+          # An unknown job reads the new anchor columns. An empty report has no
+          # anchor recorded for its content: it is not anchored, and not valid.
           curl -sS localhost:3002/v1/proofs/sl_aj_none | grep -q 'Analyze job'
           curl -sS -H 'content-type: application/json' -d '{}' localhost:3002/v1/proofs/verify \
-            | jq -e '.valid == false and .reasons == ["no_anchor_transaction_in_proof"]'
+            | jq -e '.valid == false and .status == "not_anchored" and .reasons == ["not_anchored"]'
 
       - name: Both card URLs serve the committed file, compressed or not
         run: |
