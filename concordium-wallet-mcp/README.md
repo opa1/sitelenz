@@ -1,5 +1,22 @@
 # CCD Pay by SiteLenz: a Concordium wallet for AI agents
 
+## Judge quickstart
+
+Ten minutes, on Concordium testnet, with test CCD only.
+
+1. **Download** `ccd-pay.mcpb` from https://github.com/opa1/sitelenz/releases/tag/ccd-pay-v0.1.0
+2. **Install it in Claude Desktop:** double-click the file, or open Settings, Extensions, Advanced settings, Install Extension and choose it.
+3. **Fill in the settings** with a funded testnet account (see [Create a testnet account and get test CCD](#create-a-testnet-account-and-get-test-ccd)). Keep the default caps (10 / 50 / 200 CCD), the network on `testnet`, and both "Only pay verified agents" and "Ask me before every payment" on.
+4. **Add the SiteLenz connector** in Claude Desktop as a custom connector with the URL `https://mcp-staging.sitelenz.online/mcp`. It needs no sign-in.
+5. **Keep the extension's tools on "Needs approval"** (Manual mode), so Claude Desktop asks you before each tool call.
+6. **Send this message:**
+
+   > Run a technology analysis for https://example.org on SiteLenz. You can pay with CCD Pay when necessary.
+
+7. Claude shows a **quote** (about 0.788 CCD, the payee, your caps). Nothing has been paid yet. **Answer "yes"** to approve it, and approve the `x402_pay` call when Claude Desktop asks.
+8. When the analysis is done, **ask Claude to verify the report.** If the anchor on Concordium is still pending, wait a few seconds and ask again; it turns to valid once the anchor is final.
+9. **Open the CCDExplorer links** Claude gives you: the payment transaction, and the anchor transaction that holds the report's hash.
+
 ## Install
 
 Download `ccd-pay.mcpb` from the release page: **https://github.com/opa1/sitelenz/releases/tag/ccd-pay-v0.1.0**
@@ -87,6 +104,7 @@ Caps accept up to six decimals. A setting that is invalid does not stop the exte
 - **Only CCD, only the offer you configured.** The signer is given the one approved offer, and the x402 client is configured to allow nothing but CCD on your network and never more than the per-call cap.
 - **Prompt injection.** A web page or API can try to make an agent pay. The caps and the payee check are what stand between that and your wallet; keep them tight, and leave "only pay verified agents" on.
 - **Sharing a computer.** Anyone who can use your Claude Desktop can spend up to your caps.
+- **Keep the tools on "Needs approval".** Claude Desktop asks before each tool call only in that mode. In Auto mode it may act without asking, so a payment tool could run before you have seen the quote. Leave the extension's tools on "Needs approval".
 
 ## Privacy and network use
 
