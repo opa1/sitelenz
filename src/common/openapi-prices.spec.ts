@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment -- the document is walked as plain JSON */
 import { applyConfiguredPrices } from './openapi-prices';
 
 const PRICES = { technology: 0.002, seo: 0.003, full: 0.8, standard: 0.4 };
