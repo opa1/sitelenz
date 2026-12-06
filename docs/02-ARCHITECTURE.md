@@ -112,6 +112,10 @@ Only CCD offers are reconciled; a token offer stays pending and is logged. The s
 ### Discovery outputs
 `llms.txt`, `agent.json`, `ai-plugin.json`, `mcp.json`, `/.well-known/x402` and `GET /v1/analyze` take every price from the configured `ANALYZE_PRICE_*` values (`src/discovery/discovery-content.ts`), so none can drift. With Concordium on, each of the first four also carries a Concordium section (network, CCD option and CCD prices, agent token, registry, Agent Card URL, MCP URL, proof routes); with it off the output has no Concordium text. Tests fail if an advertised price differs from the configured one, if the flag-off outputs mention Concordium, or if they differ from `docs/baseline/pre-p1` other than in prices.
 
+The OpenAPI document (`/docs-json`) takes its prices the same way: after it is built, `applyConfiguredPrices` (`src/common/openapi-prices.ts`) replaces every dollar amount under an endpoint's paths with that endpoint's configured price, so the decorators' example prices cannot be advertised. The 402's resource-level merchant listing names `concordium` beside `algorand` when Concordium is on, and is unchanged when it is off.
+
+The Concordium offer's `extra` carries what its amount is worked out from, additively: `priceUsd` (the USD price used, after any floor), `unitsPerUsd`, and `configuredPriceUsd` only when a floor raised the price; amount = `priceUsd` x `unitsPerUsd`, rounded up to a whole unit. The catalog (`GET /v1/analyze`) gives the same under each entry's `concordium` key when the flag is on. The Algorand offer is not touched.
+
 ### Verification
 The report is compared with the anchor first, and the answer follows from that order:
 1. Recompute the hash (stored result, or the submitted body without its `proof` block).

@@ -20,7 +20,7 @@ This is a standalone package. It shares no code with the SiteLenz API (`src/`) o
 |---|---|
 | `wallet_status` | The network, the wallet's public address and balance, the three caps, what has been spent today (UTC) and in total, and what is left. Never the key. |
 | `check_payee` | Asks the [Concordium Agent Registry](https://agent-registry-mcp.concordium.com/mcp) whether an address owns a registered, **Active** agent with a **valid badge** whose payment wallet is that address. Returns the agent id, owner, wallet match, each badge check and a one-line verdict. Free. |
-| `x402_fetch` | Makes an HTTP request (`url`, `method`, `headers`, `body`). Any answer other than 402 is returned as it is, so free calls work. On a 402 it **pays nothing**: it returns a **quote**, with the URL, method, payee, whether the payee check passed (and the agent id), the network, the amount in CCD, your three caps with the headroom left, a one-time **approval code** valid for 120 seconds, and a plain sentence saying that nothing has been paid. |
+| `x402_fetch` | Makes an HTTP request (`url`, `method`, `headers`, `body`). Any answer other than 402 is returned as it is, so free calls work. On a 402 it **pays nothing**: it returns a **quote**, with the URL, method, payee, whether the payee check passed (and the agent id), the network, the amount in CCD (and in USD when the offer states it; SiteLenz's offers do), your three caps with the headroom left, a one-time **approval code** valid for 120 seconds, and a plain sentence saying that nothing has been paid. |
 | `x402_pay` | Pays a quote. It needs the `approval_code` and a `confirm_amount_ccd` equal to the quoted amount. |
 
 **How a payment goes.**

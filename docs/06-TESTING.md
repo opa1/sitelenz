@@ -34,6 +34,7 @@ Every phase: `npx tsc --noEmit`, lint (no new errors), `npm run build`, `npm tes
 - `GET /v1/proofs/:id` returns `valid: true`; editing one field in a submitted report gives `valid: false` with a reason.
 - Kill the gRPC connection (mock): analysis still completes; anchor ends `failed` and can be retried.
 - Payload length assertion covered by a unit test.
+- `npm run build && node scripts/verify-report-e2e.cjs` runs `verify_report` end to end with the chain mocked: the hosted MCP server's tool against the compiled verification code behind real HTTP routes. It shows `valid` when final, `pending` (never `valid: false`) while the anchor is not final after waiting 20 s, `valid` as soon as the anchor becomes final during the wait, and `report_hash_mismatch` at once for a changed report.
 - Jest covers: valid, tampered while pending and while final, matching pending and final, not anchored, failed anchor, wrong sender, inactive agent, node down, and a repeated hash reusing the first anchor without a new transaction (mocked adapter and registry). The MCP package tests the wait-and-retry of `verify_report` and the job id in paid results. The live checks above need a running API with a database and Redis.
 
 ## P5

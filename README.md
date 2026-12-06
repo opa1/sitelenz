@@ -131,6 +131,8 @@ A Concordium payment is the endpoint's USD price, raised to a floor if one is se
 | `standard` | 0.40 | 157.6 | 157.6 |
 | `full` | 0.80 | 315.2 | 315.2 |
 
+The 402 offer itself shows how its amount is worked out, so a buyer can check it: the Concordium offer's `extra` has `priceUsd` (the USD price used, after the floor), `unitsPerUsd`, and `configuredPriceUsd` when a floor raised the price; the catalog entries carry the same.
+
 **Today.** The floor is `0` on staging, so the offer for `technology` is 0.788 CCD, below the fee. The floor is built and tested, and was checked on a local flag-on build at both `0` and `0.035` (the 402 amounts above are what that build returned). It is not switched on anywhere.
 
 **Margin at 0.035 USD.** The floor of 13.79 CCD covers the transfer (5.919 CCD) with 7.87 CCD to spare, and the transfer plus a per-report anchor (10.943 CCD) with about 2.85 CCD to spare, which is 0.0072 USD at 394 CCD per USD. That margin moves with the fee.
