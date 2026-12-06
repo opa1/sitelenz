@@ -10,6 +10,7 @@ import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { applyConfiguredPrices } from './common/openapi-prices';
 import { AppConfigService } from './config';
 import { createValidationPipe } from './common/pipes/validation-pipe';
 import { isConcordiumEnabled } from './config/configuration';
@@ -56,6 +57,8 @@ async function bootstrap() {
     .addServer(app.get(AppConfigService).publicBaseUrl)
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
+  // The decorators carry example prices; the document shows the configured ones.
+  applyConfiguredPrices(document, app.get(AppConfigService).analyzePrices);
   // With Concordium on, paid routes can also answer 202.
   if (isConcordiumEnabled()) documentConcordiumPendingResponse(document);
   SwaggerModule.setup('docs', app, document, {
