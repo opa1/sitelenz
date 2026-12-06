@@ -70,7 +70,7 @@ window.onload = function() {
                         {
                           "path": "/v1/analyze/technology",
                           "method": "POST",
-                          "price": "$0.01",
+                          "price": "$0.002",
                           "description": "Detects frontend frameworks, CMS, CDN, analytics, payment providers, CSS libraries, and fonts from HTTP headers, DOM markers, and script analysis.",
                           "async": true,
                           "resultPath": "/v1/analyze/technology/:id/result"
@@ -90,7 +90,7 @@ window.onload = function() {
       },
       "/v1/analyze/technology": {
         "post": {
-          "description": "Queues a lightweight technology-detection job (plain HTTP fetch, no browser). Detects frontend frameworks, CMS, CDN, analytics, payment providers, CSS libraries, and fonts. Requires an x402 payment of $0.01, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Queues a lightweight technology-detection job (plain HTTP fetch, no browser). Detects frontend frameworks, CMS, CDN, analytics, payment providers, CSS libraries, and fonts. Requires an x402 payment of $0.002, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "TechnologyController_create",
           "parameters": [],
           "requestBody": {
@@ -130,7 +130,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.01, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.002, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
@@ -362,7 +362,7 @@ window.onload = function() {
       },
       "/v1/analyze/seo": {
         "post": {
-          "description": "Queues a lightweight SEO-analysis job (plain HTTP fetch, no browser). Inspects title, meta description, canonical, robots directives, Open Graph, Twitter cards, heading structure, image alt coverage, and structured data. Requires an x402 payment of $0.01, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Queues a lightweight SEO-analysis job (plain HTTP fetch, no browser). Inspects title, meta description, canonical, robots directives, Open Graph, Twitter cards, heading structure, image alt coverage, and structured data. Requires an x402 payment of $0.003, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "SeoController_create",
           "parameters": [],
           "requestBody": {
@@ -402,7 +402,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.01, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.003, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
@@ -634,7 +634,7 @@ window.onload = function() {
       },
       "/v1/analyze/security": {
         "post": {
-          "description": "Queues a lightweight security-analysis job (plain HTTP fetch, no browser). Audits HTTP security headers (HSTS, CSP, X-Frame-Options, Referrer-Policy), HTTPS status, and mixed content. Requires an x402 payment of $0.01, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Queues a lightweight security-analysis job (plain HTTP fetch, no browser). Audits HTTP security headers (HSTS, CSP, X-Frame-Options, Referrer-Policy), HTTPS status, and mixed content. Requires an x402 payment of $0.002, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "SecurityController_create",
           "parameters": [],
           "requestBody": {
@@ -674,7 +674,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.01, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.002, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
@@ -906,7 +906,7 @@ window.onload = function() {
       },
       "/v1/analyze/business": {
         "post": {
-          "description": "Queues a lightweight business-analysis job (plain HTTP fetch, no browser). Extracts business name, description, contact info, social links, pricing signals, CTA text, and business model indicators. Requires an x402 payment of $0.01, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Queues a lightweight business-analysis job (plain HTTP fetch, no browser). Extracts business name, description, contact info, social links, pricing signals, CTA text, and business model indicators. Requires an x402 payment of $0.003, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "BusinessController_create",
           "parameters": [],
           "requestBody": {
@@ -946,7 +946,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.01, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.003, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
@@ -1178,7 +1178,7 @@ window.onload = function() {
       },
       "/v1/analyze/performance": {
         "post": {
-          "description": "Queues a full Playwright + Lighthouse performance-analysis job. Runs a full Lighthouse audit to collect Core Web Vitals (LCP, CLS, FCP, TBT, TTFB), page weight, resource inventory, and third-party domain analysis. Requires an x402 payment of $0.02, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Queues a full Playwright + Lighthouse performance-analysis job. Runs a full Lighthouse audit to collect Core Web Vitals (LCP, CLS, FCP, TBT, TTFB), page weight, resource inventory, and third-party domain analysis. Requires an x402 payment of $0.015, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "PerformanceController_create",
           "parameters": [],
           "requestBody": {
@@ -1218,7 +1218,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.02, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.015, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
@@ -1450,7 +1450,7 @@ window.onload = function() {
       },
       "/v1/analyze/ux-accessibility": {
         "post": {
-          "description": "Queues a full Playwright + Lighthouse UX/accessibility-analysis job. Evaluates mobile viewport configuration, navigation structure, form detection, CTA presence, reading metrics, and Lighthouse accessibility audit scores. Requires an x402 payment of $0.01, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Queues a full Playwright + Lighthouse UX/accessibility-analysis job. Evaluates mobile viewport configuration, navigation structure, form detection, CTA presence, reading metrics, and Lighthouse accessibility audit scores. Requires an x402 payment of $0.008, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "UxAccessibilityController_create",
           "parameters": [],
           "requestBody": {
@@ -1490,7 +1490,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.01, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.008, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
@@ -2006,7 +2006,7 @@ window.onload = function() {
       },
       "/v1/analyze/ai-summary": {
         "post": {
-          "description": "Crawls the URL, runs all six analyzers, and returns an AI-generated summary with strengths, weaknesses, notable findings, and recommendations. Requires an x402 payment of $0.05, enforced via the PAYMENT-SIGNATURE header.",
+          "description": "Crawls the URL, runs all six analyzers, and returns an AI-generated summary with strengths, weaknesses, notable findings, and recommendations. Requires an x402 payment of $0.035, enforced via the PAYMENT-SIGNATURE header.",
           "operationId": "AiSummaryController_create",
           "parameters": [],
           "requestBody": {
@@ -2046,7 +2046,7 @@ window.onload = function() {
               }
             },
             "402": {
-              "description": "Payment required - $0.05, raw x402 PaymentRequired body",
+              "description": "Payment required - $0.035, raw x402 PaymentRequired body",
               "content": {
                 "application/json": {
                   "schema": {
