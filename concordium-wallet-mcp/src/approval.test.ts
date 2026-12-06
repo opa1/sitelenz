@@ -134,7 +134,7 @@ test('the quote shows a dollar amount when the offer states one', async () => {
   assert.equal((await quoteOf(t.payer)).amountUsd, '0.002');
 });
 
-test('the quote shows the USD price from the offer's own fields (priceUsd), and the floor it came from', async () => {
+test('the quote shows the USD price from the offer fields (priceUsd), and the floor it came from', async () => {
   const t = setup();
   t.steps.push(() =>
     paymentRequired([
