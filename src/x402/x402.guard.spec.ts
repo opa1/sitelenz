@@ -327,7 +327,9 @@ describe('X402Guard with Concordium', () => {
         'website-analysis',
       ]);
       const strip = (e: unknown) => {
-        const copy = JSON.parse(JSON.stringify(e)) as Record<string, any>;
+        const copy = JSON.parse(JSON.stringify(e)) as {
+          'x402-merchant': { info: { categories?: string[] } };
+        };
         delete copy['x402-merchant'].info.categories;
         return copy;
       };
