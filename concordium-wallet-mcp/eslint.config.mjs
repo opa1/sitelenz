@@ -22,11 +22,16 @@ export default tseslint.config(
     },
   },
   {
+    // As at the repository root: either line ending is fine.
+    rules: { 'prettier/prettier': ['error', { endOfLine: 'auto' }] },
+  },
+  {
     // Tests: fakes are often async without awaiting, and node:test's test()
     // returns a promise the runner already tracks.
     files: ['src/**/*.test.ts', 'src/testkit.ts'],
     rules: {
       '@typescript-eslint/require-await': 'off',
+      '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',

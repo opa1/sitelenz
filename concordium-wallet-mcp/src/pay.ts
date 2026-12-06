@@ -3,6 +3,7 @@ import type {
   PaymentRequired,
   PaymentRequirements,
 } from '@x402/core/types';
+import { ApprovalStore, APPROVAL_TTL_MS, sha256 } from './approval.js';
 import { checkCaps } from './caps.js';
 import { CCD_ASSET, formatCcd, type Config } from './config.js';
 import type { Ledger } from './ledger.js';
@@ -20,7 +21,14 @@ export type RefusalCode =
   | 'total_cap'
   | 'ledger_unavailable'
   | 'signing_failed'
-  | 'payment_uncertain';
+  | 'payment_uncertain'
+  | 'approval_invalid'
+  | 'approval_expired'
+  | 'approval_used'
+  | 'amount_mismatch'
+  | 'offer_changed'
+  | 'declined'
+  | 'not_needed';
 
 /** Something this tool declined to do, with a reason to show the user. */
 export class Refusal extends Error {
@@ -56,6 +64,7 @@ export type PayDeps = {
   fetcher: Fetcher;
   http: X402Http;
   checkPayee: (address: string) => Promise<PayeeReport>;
+  now?: () => number;
 };
 
 export type FetchInput = {
@@ -89,6 +98,45 @@ export type FetchOutput = {
   payment: PaymentInfo;
 };
 
+/** What x402_fetch returns for a 402 when payments need approval: nothing was paid. */
+export type QuoteOutput = {
+  quote: true;
+  nothingHasBeenPaid: true;
+  message: string;
+  request: { method: string; url: string };
+  payee: {
+    address: string;
+    /** null when the payee check is switched off. */
+    verified: boolean | null;
+    agentId: string | null;
+    verdict: string;
+  };
+  network: string;
+  amountCcd: string;
+  amountMicroCcd: string;
+  /** Only when the server's offer states it. */
+  amountUsd: string | null;
+  caps: {
+    perCallCcd: string;
+    dailyCcd: string;
+    totalCcd: string;
+    spentTodayCcd: string;
+    spentTotalCcd: string;
+    remainingTodayCcd: string;
+    remainingTotalCcd: string;
+    remainingTodayAfterThisCcd: string;
+    remainingTotalAfterThisCcd: string;
+  };
+  approval: { code: string; expiresInSeconds: number; expiresAt: string };
+  next: string;
+};
+
+/** Asked once, just before signing, if the client can ask the human. */
+export type HumanConfirmation = {
+  /** Resolves true only if the human said yes. Rejects or resolves false: nothing is paid. */
+  ask: (details: { message: string }) => Promise<'yes' | 'no' | 'unavailable'>;
+};
+
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 const FORBIDDEN_HEADERS = new Set([
   'host',
@@ -110,59 +158,168 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const BASE58_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
 const TX_HASH = /^[0-9a-f]{64}$/i;
 
+/** A request, fully normalised, as it was quoted. */
+type NormalisedRequest = {
+  method: string;
+  url: URL;
+  headers: Record<string, string>;
+  body: string | undefined;
+};
+
+/** Everything known after the request, the offer and the payee check. */
+type Prepared =
+  | { kind: 'response'; output: FetchOutput }
+  | {
+      kind: 'offer';
+      request: NormalisedRequest;
+      send: (extra?: Record<string, string>) => Promise<Response>;
+      required: PaymentRequired;
+      option: PaymentRequirements;
+      amount: bigint;
+      payee: PayeeReport | null;
+    };
+
 /** Money promised to payments that have not finished, so two at once share the caps. */
-export class Reservations {
+class Reservations {
   total = 0n;
 }
 
 export class Payer {
   private readonly reserved = new Reservations();
-  constructor(private readonly deps: PayDeps) {}
+  private readonly approvals: ApprovalStore<NormalisedRequest>;
 
-  async fetch(input: FetchInput): Promise<FetchOutput> {
-    const { config, fetcher } = this.deps;
-    const method = (input.method ?? 'GET').toUpperCase();
-    if (!METHODS.includes(method)) {
-      throw new Refusal('invalid_request', `Method ${method} is not allowed`);
+  constructor(private readonly deps: PayDeps) {
+    this.approvals = new ApprovalStore(deps.now);
+  }
+
+  /**
+   * The tool x402_fetch. A free answer is returned as it is. A 402 is, with
+   * "Ask me before every payment" on, only quoted: nothing is paid and an
+   * approval code is returned. With the setting off it is paid within the caps.
+   */
+  async fetch(input: FetchInput): Promise<FetchOutput | QuoteOutput> {
+    const { config } = this.deps;
+    const prepared = await this.prepare(input);
+    if (prepared.kind === 'response') return prepared.output;
+
+    if (!config.askBeforePay) {
+      const release = this.reserve(prepared.amount);
+      try {
+        return await this.send(prepared);
+      } finally {
+        release();
+      }
     }
-    let url: URL;
-    try {
-      url = assertPublicUrl(input.url);
-    } catch (error) {
+    return this.quote(prepared);
+  }
+
+  /**
+   * The tool x402_pay: pays a quote, only for the exact amount that the user
+   * confirmed, only once, only within 120 seconds, and only if the server still
+   * asks for the same thing.
+   */
+  async pay(
+    approvalCode: string,
+    confirmAmountCcd: string | number,
+    human?: HumanConfirmation,
+  ): Promise<FetchOutput> {
+    const { config } = this.deps;
+    if (!config.askBeforePay) {
       throw new Refusal(
-        error instanceof BlockedAddressError
-          ? 'blocked_address'
-          : 'invalid_request',
-        (error as Error).message,
+        'not_needed',
+        'Nothing to approve: "Ask me before every payment" is off, so x402_fetch pays directly within the caps.',
       );
     }
-    const headers = cleanHeaders(input.headers);
-    let body: string | undefined;
-    if (input.body !== undefined) {
-      if (method === 'GET' || method === 'HEAD') {
-        throw new Refusal('invalid_request', `A ${method} request has no body`);
-      }
-      if (typeof input.body === 'string') body = input.body;
-      else {
-        body = JSON.stringify(input.body);
-        if (
-          !Object.keys(headers).some((h) => h.toLowerCase() === 'content-type')
-        ) {
-          headers['content-type'] = 'application/json';
+    const found = this.approvals.inspect(approvalCode.trim());
+    if (!found.ok) {
+      throw new Refusal(
+        found.problem === 'expired'
+          ? 'approval_expired'
+          : found.problem === 'used'
+            ? 'approval_used'
+            : 'approval_invalid',
+        found.problem === 'expired'
+          ? 'The approval code has expired (codes last 120 seconds). Nothing was paid. Ask x402_fetch for a new quote and show it to the user again.'
+          : found.problem === 'used'
+            ? 'The approval code has already been used. Nothing was paid. Ask x402_fetch for a new quote if the user wants to pay again.'
+            : 'The approval code is not known. Nothing was paid. Codes come only from an x402_fetch quote.',
+      );
+    }
+    const quotedMicro = BigInt(found.binding.amountMicro);
+    const confirmed = parseConfirmed(confirmAmountCcd);
+    if (confirmed !== quotedMicro) {
+      throw new Refusal(
+        'amount_mismatch',
+        `confirm_amount_ccd must be exactly the quoted amount, ${formatCcd(quotedMicro)} CCD. Nothing was paid.`,
+      );
+    }
+    // From here the code is spent, whatever happens next.
+    this.approvals.consume(approvalCode.trim());
+
+    // Ask the server again: it must still want the same thing.
+    const prepared = await this.prepare(found.payload, { caps: false });
+    if (prepared.kind === 'response') return prepared.output;
+    const { option } = prepared;
+    const now = bindingOf(prepared);
+    if (
+      option.payTo !== found.binding.payTo ||
+      option.amount !== found.binding.amountMicro ||
+      now.network !== found.binding.network ||
+      now.bodyHash !== found.binding.bodyHash
+    ) {
+      throw new Refusal(
+        'offer_changed',
+        "The server's offer changed since the quote (payee, amount or network). Nothing was paid. Ask x402_fetch for a new quote.",
+      );
+    }
+
+    // Caps at this moment, with money in flight, and reserve the amount.
+    const release = this.reserve(prepared.amount);
+    try {
+      if (human) {
+        const answer = await human.ask({
+          message: `Pay ${formatCcd(prepared.amount)} CCD to ${option.payTo}${
+            prepared.payee?.verified
+              ? ` (verified agent #${agentId(prepared.payee) ?? '?'})`
+              : ''
+          } for ${prepared.request.method} ${prepared.request.url.origin}${prepared.request.url.pathname}? Nothing is paid unless you accept.`,
+        });
+        if (answer === 'no') {
+          throw new Refusal(
+            'declined',
+            'The payment was declined or the confirmation was not answered. Nothing was paid.',
+          );
         }
       }
+      return await this.send(prepared);
+    } finally {
+      release();
     }
-    const request = (extra: Record<string, string> = {}) =>
-      fetcher(url.toString(), {
-        method,
-        headers: { ...headers, ...extra },
-        ...(body !== undefined ? { body } : {}),
+  }
+
+  // -- steps -------------------------------------------------------------
+
+  /** The request, the offer and the payee check. With `caps`, the caps too. */
+  private async prepare(
+    input: FetchInput | NormalisedRequest,
+    options: { caps: boolean } = { caps: true },
+  ): Promise<Prepared> {
+    const { config, fetcher } = this.deps;
+    const request = isNormalised(input) ? input : normalise(input);
+    const send = (extra: Record<string, string> = {}) =>
+      fetcher(request.url.toString(), {
+        method: request.method,
+        headers: { ...request.headers, ...extra },
+        ...(request.body !== undefined ? { body: request.body } : {}),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
 
-    const first = await request();
+    const first = await send();
     if (first.status !== 402) {
-      return summarise(first, { paid: false });
+      return {
+        kind: 'response',
+        output: await summarise(first, { paid: false }),
+      };
     }
 
     // A 402: is it an x402 offer, and does it offer CCD on our network?
@@ -180,59 +337,129 @@ export class Payer {
         firstJson,
       );
     } catch {
-      return summarise(
-        first,
-        {
-          paid: false,
-          note: 'The server answered 402 but not with an x402 payment offer, so nothing was paid.',
-        },
-        firstText,
-      );
+      return {
+        kind: 'response',
+        output: await summarise(
+          first,
+          {
+            paid: false,
+            note: 'The server answered 402 but not with an x402 payment offer, so nothing was paid.',
+          },
+          firstText,
+        ),
+      };
     }
     const option = pickOffer(required.accepts, config);
     const amount = BigInt(option.amount);
 
-    // 1. Who is being paid.
-    let payeeNote: string | undefined;
+    // Who is being paid.
+    let payee: PayeeReport | null = null;
     if (config.onlyVerified) {
-      const report = await this.deps.checkPayee(option.payTo);
-      if (!report.verified) {
+      payee = await this.deps.checkPayee(option.payTo);
+      if (!payee.verified) {
         throw new Refusal(
           'payee_not_verified',
-          `Not paid: "only pay verified agents" is on and ${option.payTo} is not a verified agent. ${report.verdict}`,
+          `Not paid: "only pay verified agents" is on and ${option.payTo} is not a verified agent. ${payee.verdict}`,
         );
       }
-    } else {
-      payeeNote =
-        'The payee was not checked ("only pay verified agents" is off).';
     }
 
-    // 2. The caps, then reserve the amount while the payment is in flight.
-    const spent = this.deps.ledger.totals();
+    if (options.caps) {
+      const refusal = checkCaps(
+        amount,
+        { perCall: config.perCall, daily: config.daily, total: config.total },
+        this.deps.ledger.totals(),
+        this.reserved.total,
+      );
+      if (refusal) throw new Refusal(refusal.code, refusal.message);
+    }
+    return { kind: 'offer', request, send, required, option, amount, payee };
+  }
+
+  /** Checks the caps now and reserves the amount. The returned function releases it. */
+  private reserve(amount: bigint): () => void {
+    const { config } = this.deps;
     const refusal = checkCaps(
       amount,
       { perCall: config.perCall, daily: config.daily, total: config.total },
-      spent,
+      this.deps.ledger.totals(),
       this.reserved.total,
     );
     if (refusal) throw new Refusal(refusal.code, refusal.message);
     this.reserved.total += amount;
-    try {
-      return await this.pay(request, required, option, amount, url, payeeNote);
-    } finally {
-      this.reserved.total -= amount;
-    }
+    let released = false;
+    return () => {
+      if (!released) {
+        released = true;
+        this.reserved.total -= amount;
+      }
+    };
   }
 
-  private async pay(
-    request: (extra?: Record<string, string>) => Promise<Response>,
-    required: PaymentRequired,
-    option: PaymentRequirements,
-    amount: bigint,
-    url: URL,
-    payeeNote: string | undefined,
+  private quote(prepared: Extract<Prepared, { kind: 'offer' }>): QuoteOutput {
+    const { config, ledger } = this.deps;
+    const { option, amount, request, payee } = prepared;
+    const spent = ledger.totals();
+    const left = (cap: bigint, used: bigint) => (cap > used ? cap - used : 0n);
+    const leftToday = left(config.daily, spent.today + this.reserved.total);
+    const leftTotal = left(config.total, spent.total + this.reserved.total);
+    const after = (value: bigint) => (value > amount ? value - amount : 0n);
+    const { code, expiresAt } = this.approvals.issue(
+      bindingOf(prepared),
+      request,
+    );
+    const extra = option.extra ?? {};
+    const usd = extra.amountUsd ?? extra.priceUsd;
+    const target = `${request.method} ${request.url.origin}${request.url.pathname}`;
+    return {
+      quote: true,
+      nothingHasBeenPaid: true,
+      message: `Nothing has been paid. The server asks for ${formatCcd(amount)} CCD for ${target}. The user must approve this exact amount and payee before anything is paid.`,
+      request: { method: request.method, url: request.url.toString() },
+      payee: {
+        address: option.payTo,
+        verified: payee ? payee.verified : null,
+        agentId: payee ? agentId(payee) : null,
+        verdict: payee
+          ? payee.verdict
+          : 'The payee was not checked ("only pay verified agents" is off).',
+      },
+      network: config.network,
+      amountCcd: formatCcd(amount),
+      amountMicroCcd: option.amount,
+      amountUsd:
+        typeof usd === 'string' || typeof usd === 'number' ? String(usd) : null,
+      caps: {
+        perCallCcd: formatCcd(config.perCall),
+        dailyCcd: formatCcd(config.daily),
+        totalCcd: formatCcd(config.total),
+        spentTodayCcd: formatCcd(spent.today),
+        spentTotalCcd: formatCcd(spent.total),
+        remainingTodayCcd: formatCcd(leftToday),
+        remainingTotalCcd: formatCcd(leftTotal),
+        remainingTodayAfterThisCcd: formatCcd(after(leftToday)),
+        remainingTotalAfterThisCcd: formatCcd(after(leftTotal)),
+      },
+      approval: {
+        code,
+        expiresInSeconds: APPROVAL_TTL_MS / 1000,
+        expiresAt: new Date(expiresAt).toISOString(),
+      },
+      next: `Show this quote to the user (amount, payee, payee check) and wait for them to approve it. Only if they do, call x402_pay with approval_code "${code}" and confirm_amount_ccd "${formatCcd(amount)}". Do not pay without the user's explicit approval.`,
+    };
+  }
+
+  /** Signs, sends the paid request and records the spend. The amount is already reserved. */
+  private async send(
+    prepared: Extract<Prepared, { kind: 'offer' }>,
   ): Promise<FetchOutput> {
     const { config, ledger, http } = this.deps;
+    const { option, amount, request, required, send } = prepared;
+    const url = request.url;
+    const payeeNote = config.onlyVerified
+      ? undefined
+      : 'The payee was not checked ("only pay verified agents" is off).';
+
     let paymentHeaders: Record<string, string>;
     try {
       // Only the one approved offer is handed to the signer.
@@ -250,7 +477,7 @@ export class Payer {
 
     let response: Response;
     try {
-      response = await request(paymentHeaders);
+      response = await send(paymentHeaders);
     } catch (error) {
       // The payment may have reached the server: count it, so caps hold.
       await this.record(ledger, option, url, null, 'unconfirmed');
@@ -354,6 +581,71 @@ export class Payer {
       );
     }
   }
+}
+
+function agentId(report: PayeeReport): string | null {
+  const good = report.agents.find((a) => a.walletMatches && a.badgeValid);
+  return good?.agentId ?? report.agents[0]?.agentId ?? null;
+}
+
+function bindingOf(prepared: Extract<Prepared, { kind: 'offer' }>) {
+  return {
+    method: prepared.request.method,
+    url: prepared.request.url.toString(),
+    bodyHash: sha256(prepared.request.body ?? ''),
+    payTo: prepared.option.payTo,
+    amountMicro: prepared.option.amount,
+    network: prepared.option.network,
+  };
+}
+
+/** "0.788" or 0.788, exactly, in micro-CCD; anything else is -1 (never equal). */
+function parseConfirmed(value: string | number): bigint {
+  const text = typeof value === 'number' ? String(value) : value.trim();
+  if (!/^\d+(\.\d{1,6})?$/.test(text)) return -1n;
+  const [whole = '0', fraction = ''] = text.split('.');
+  return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0'));
+}
+
+function isNormalised(
+  input: FetchInput | NormalisedRequest,
+): input is NormalisedRequest {
+  return input.url instanceof URL;
+}
+
+function normalise(input: FetchInput): NormalisedRequest {
+  const method = (input.method ?? 'GET').toUpperCase();
+  if (!METHODS.includes(method)) {
+    throw new Refusal('invalid_request', `Method ${method} is not allowed`);
+  }
+  let url: URL;
+  try {
+    url = assertPublicUrl(input.url);
+  } catch (error) {
+    throw new Refusal(
+      error instanceof BlockedAddressError
+        ? 'blocked_address'
+        : 'invalid_request',
+      (error as Error).message,
+    );
+  }
+  const headers = cleanHeaders(input.headers);
+  let body: string | undefined;
+  if (input.body !== undefined) {
+    if (method === 'GET' || method === 'HEAD') {
+      throw new Refusal('invalid_request', `A ${method} request has no body`);
+    }
+    if (typeof input.body === 'string') body = input.body;
+    else {
+      body = JSON.stringify(input.body);
+      if (
+        !Object.keys(headers).some((h) => h.toLowerCase() === 'content-type')
+      ) {
+        headers['content-type'] = 'application/json';
+      }
+    }
+  }
+  return { method, url, headers, body };
 }
 
 /** The one CCD offer on the configured network, checked, or a refusal. */

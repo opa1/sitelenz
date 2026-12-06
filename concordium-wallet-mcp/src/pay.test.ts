@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Ledger } from './ledger.js';
-import { Payer, Refusal } from './pay.js';
+import { Payer, Refusal, type FetchOutput } from './pay.js';
 import { createRegistryCall } from './registry.js';
 import {
   ADDR_SELLER,
@@ -22,12 +22,12 @@ function setup(
   env: Record<string, string> = {},
   opts: { verified?: boolean; sign?: (key: string) => Error } = {},
 ) {
-  const config = makeConfig(env);
+  const config = makeConfig({ CCD_ASK_BEFORE_PAY: 'false', ...env });
   const ledger = new Ledger(config.dataDir, config.network);
   const { http, signed } = fakeX402(config, opts.sign);
   const steps: Step[] = [];
   const requests: Array<{ url: string; headers: Record<string, string> }> = [];
-  const payer = new Payer({
+  const real = new Payer({
     config,
     ledger,
     http,
@@ -45,6 +45,11 @@ function setup(
         ? unverifiedPayee(address)
         : verifiedPayee(address),
   });
+  // These tests are of direct payment (the setting off): fetch gives a response.
+  const payer = {
+    fetch: async (input: Parameters<Payer['fetch']>[0]) =>
+      (await real.fetch(input)) as FetchOutput,
+  };
   return { config, ledger, payer, steps, signed, requests };
 }
 

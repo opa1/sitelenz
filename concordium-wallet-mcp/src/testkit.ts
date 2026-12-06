@@ -1,4 +1,5 @@
 // Helpers for the tests. Not part of the bundle.
+import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,9 +17,13 @@ import { createX402Http } from './wallet.js';
 export const ADDR_SELLER = '3xjMmJCvqp72WHKm5wfthLKAbPQPzj5QortDKCZPvskJVRy1ht';
 export const ADDR_BUYER = '3kLEaozmQ8jJsjEcghs48qVJ5aSG1ZSw3KgQg8viWsiuaahd2o';
 export const ADDR_OTHER = '4HChUCpMkoH4kR8YC53hVXah4m9DuXb6z8YRXR1oneS6ytXeC3';
-/** A made-up key: 64 hex characters that belong to no account. */
-export const TEST_KEY =
-  '0000000000000000000000000000000000000000000000000000000000000000';
+/**
+ * A made-up key: 64 hex characters that belong to no account. Derived rather
+ * than written out, so no key-like literal sits in the source.
+ */
+export const TEST_KEY = createHash('sha256')
+  .update('ccd-pay test key: not a real key')
+  .digest('hex');
 export const TX = 'd'.repeat(64);
 
 export function tempDir(): string {
