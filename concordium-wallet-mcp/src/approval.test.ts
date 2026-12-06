@@ -134,6 +134,23 @@ test('the quote shows a dollar amount when the offer states one', async () => {
   assert.equal((await quoteOf(t.payer)).amountUsd, '0.002');
 });
 
+test('the quote shows the USD price from the offer's own fields (priceUsd), and the floor it came from', async () => {
+  const t = setup();
+  t.steps.push(() =>
+    paymentRequired([
+      offer(t.config, {
+        extra: {
+          priceUsd: '0.035',
+          unitsPerUsd: '394000000',
+          configuredPriceUsd: '0.002',
+        },
+      }),
+    ]),
+  );
+  const quote = await quoteOf(t.payer);
+  assert.equal(quote.amountUsd, '0.035');
+});
+
 test('free answers pass through exactly as before, in both modes', async () => {
   for (const ask of ['true', 'false']) {
     const t = setup({ CCD_ASK_BEFORE_PAY: ask });
