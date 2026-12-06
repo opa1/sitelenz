@@ -1,0 +1,13 @@
+# The only two findings accepted in this repository. Both are false positives.
+# Anything else gitleaks reports is new and must be looked at.
+
+# README.md line 5 in commit 1327e23: a badge link copied from the NestJS starter
+# README (...nestjs/nest/master?token=...). It is public, matches no local secret,
+# and is already on main.
+1327e232fd55875652ccc17f1b71ae8a0cc5561a:README.md:generic-api-key:5
+
+# agent-card/registration.json line 16: "tokenAddress", the public address of the
+# registered agent's badge token (JyP9...). Public on-chain data, not a secret.
+827654b0626f5ddba924700ae703a8939096639d:agent-card/registration.json:generic-api-key:16
+# The same line as seen in a scan of the working tree, which has no commit.
+agent-card/registration.json:generic-api-key:16
