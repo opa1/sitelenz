@@ -24,7 +24,7 @@ import {
 import { runWithSubmissionListener } from '../concordium/submission-context';
 import { createStatusToken } from '../concordium/status-token';
 import { ConcordiumPaymentPendingException } from './exceptions/concordium-payment-pending.exception';
-import { concordiumAmount } from './atomic-amount';
+import { concordiumQuote } from './atomic-amount';
 import { createValidationPipe } from '../common/pipes/validation-pipe';
 import { CreateAnalyzeJobDto } from '../analyze/dto/create-analyze-job.dto';
 import { setPaymentRecord } from './payment-record';
@@ -174,7 +174,11 @@ export class X402Guard implements CanActivate {
           name: 'SiteLenz',
           website: origin,
           logo: `${origin}/logo.png`,
-          categories: ['api', 'algorand', 'x402', 'website-analysis'],
+          // The 402 offers every rail the deployment supports, and this
+          // listing is about the merchant, so it names each of them.
+          categories: this.appConfigService.concordiumEnabled
+            ? ['api', 'algorand', 'concordium', 'x402', 'website-analysis']
+            : ['api', 'algorand', 'x402', 'website-analysis'],
         },
         schema: {
           $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -452,15 +456,21 @@ export class X402Guard implements CanActivate {
   /** The Concordium payment option for an endpoint priced at `priceUsd`. */
   private concordiumOption(priceUsd: number) {
     const concordium = this.appConfigService.concordium;
+    const quote = concordiumQuote(priceUsd, concordium);
     return {
       scheme: 'exact',
       payTo: concordium.sitelenzAccount,
       network: concordium.network as Network,
-      price: {
-        amount: concordiumAmount(priceUsd, concordium),
-        asset: concordium.asset,
-      },
+      price: { amount: quote.amount, asset: concordium.asset },
       maxTimeoutSeconds: concordium.maxTimeoutSeconds,
+      // Additive: what the amount was worked out from, so a buyer can check it.
+      extra: {
+        priceUsd: quote.priceUsd,
+        unitsPerUsd: quote.unitsPerUsd,
+        ...(quote.configuredPriceUsd
+          ? { configuredPriceUsd: quote.configuredPriceUsd }
+          : {}),
+      },
     };
   }
 }

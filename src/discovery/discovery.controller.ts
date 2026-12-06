@@ -293,7 +293,9 @@ export class DiscoveryController {
       discovery: `${origin}/v1/analyze`,
       image: this.ogImageUrl,
       ogImage: this.ogImageUrl,
-      payment: 'x402 on Algorand (USDC)',
+      payment: this.concordium
+        ? 'x402 on Algorand (USDC) and Concordium (CCD)'
+        : 'x402 on Algorand (USDC)',
       endpoints: 10,
       ...(this.concordium
         ? {

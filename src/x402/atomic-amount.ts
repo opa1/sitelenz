@@ -29,10 +29,31 @@ export function concordiumAmount(
   priceUsd: number,
   concordium: { minPriceUsd: number; priceUnitsPerUsd: number },
 ): string {
-  return toAtomicAmount(
-    Math.max(priceUsd, concordium.minPriceUsd),
-    concordium.priceUnitsPerUsd,
-  );
+  return concordiumQuote(priceUsd, concordium).amount;
+}
+
+/**
+ * What a buyer needs to check an amount: the USD price actually used (after
+ * the floor), the rate, and, only when the floor raised the price, the
+ * configured price it was raised from. amount = priceUsd x unitsPerUsd,
+ * rounded up to a whole unit.
+ */
+export function concordiumQuote(
+  priceUsd: number,
+  concordium: { minPriceUsd: number; priceUnitsPerUsd: number },
+): {
+  amount: string;
+  priceUsd: string;
+  unitsPerUsd: string;
+  configuredPriceUsd?: string;
+} {
+  const effective = Math.max(priceUsd, concordium.minPriceUsd);
+  return {
+    amount: toAtomicAmount(effective, concordium.priceUnitsPerUsd),
+    priceUsd: String(effective),
+    unitsPerUsd: String(concordium.priceUnitsPerUsd),
+    ...(effective > priceUsd ? { configuredPriceUsd: String(priceUsd) } : {}),
+  };
 }
 
 /** Micro-units as a decimal string of whole units, e.g. "591000" -> "0.591". */

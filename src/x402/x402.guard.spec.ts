@@ -301,10 +301,66 @@ describe('X402Guard with Concordium', () => {
         amount: '1000000',
         payTo: ACCOUNT_A,
         maxTimeoutSeconds: 60,
-        extra: { feePayer: ACCOUNT_B },
+        extra: {
+          feePayer: ACCOUNT_B,
+          priceUsd: '0.01',
+          unitsPerUsd: '100000000',
+        },
       });
       expect(on.resource).toEqual(off.resource);
-      expect(on.extensions).toEqual(off.extensions);
+      // The merchant listing names Concordium as well; nothing else differs.
+      const merchant = (e: unknown) =>
+        (e as { 'x402-merchant': { info: { categories: string[] } } })[
+          'x402-merchant'
+        ].info.categories;
+      expect(merchant(off.extensions)).toEqual([
+        'api',
+        'algorand',
+        'x402',
+        'website-analysis',
+      ]);
+      expect(merchant(on.extensions)).toEqual([
+        'api',
+        'algorand',
+        'concordium',
+        'x402',
+        'website-analysis',
+      ]);
+      const strip = (e: unknown) => {
+        const copy = JSON.parse(JSON.stringify(e)) as Record<string, any>;
+        delete copy['x402-merchant'].info.categories;
+        return copy;
+      };
+      expect(strip(on.extensions)).toEqual(strip(off.extensions));
+    });
+
+    it('no field of the Concordium offer names Algorand', async () => {
+      const { accepts } = await challenge((await build(true)).guard);
+      expect(JSON.stringify(accepts[1])).not.toMatch(/algorand/i);
+    });
+
+    it('the offer shows what the amount was worked out from, so a buyer can check it', async () => {
+      const { accepts } = await challenge((await build(true)).guard);
+      const extra = accepts[1].extra as Record<string, string>;
+      // amount = priceUsd x unitsPerUsd
+      expect(BigInt(accepts[1].amount)).toBe(
+        (BigInt(Math.round(Number(extra.priceUsd) * 100)) *
+          BigInt(extra.unitsPerUsd)) /
+          100n,
+      );
+      expect(extra.configuredPriceUsd).toBeUndefined();
+    });
+
+    it('a floor that raises the price says what it was raised from', async () => {
+      const { accepts } = await challenge(
+        (await build(true, { minPriceUsd: 0.02 })).guard,
+      );
+      expect(accepts[1].extra).toMatchObject({
+        priceUsd: '0.02',
+        unitsPerUsd: '100000000',
+        configuredPriceUsd: '0.01',
+      });
+      expect(accepts[1].amount).toBe('2000000');
     });
   });
 

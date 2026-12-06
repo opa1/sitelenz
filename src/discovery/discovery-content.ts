@@ -1,5 +1,5 @@
 import type { ConcordiumConfig } from '../config/configuration';
-import { concordiumAmount, formatMicro } from '../x402/atomic-amount';
+import { concordiumQuote, formatMicro } from '../x402/atomic-amount';
 
 /**
  * Prices and Concordium sections for the discovery outputs. Every price comes
@@ -52,6 +52,8 @@ export interface ConcordiumDiscovery {
   prices: Array<{
     endpoint: string;
     usd: string;
+    /** The USD price used (after the floor). */
+    priceUsd: string;
     /** What the Concordium offer asks, in micro-units; floored. */
     microCcd: string;
     ccd: string;
@@ -87,8 +89,9 @@ export function concordiumDiscovery(
     prices: LLMS_ORDER.map((endpoint) => ({
       endpoint: `/v1/analyze/${endpoint}`,
       usd: dollars(prices[endpoint]),
-      microCcd: concordiumAmount(prices[endpoint], config),
-      ccd: formatMicro(concordiumAmount(prices[endpoint], config)),
+      priceUsd: concordiumQuote(prices[endpoint], config).priceUsd,
+      microCcd: concordiumQuote(prices[endpoint], config).amount,
+      ccd: formatMicro(concordiumQuote(prices[endpoint], config).amount),
     })),
     agent: {
       tokenId: config.agentTokenId,

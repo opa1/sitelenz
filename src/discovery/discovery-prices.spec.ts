@@ -271,7 +271,13 @@ describe('with Concordium on and a price floor', () => {
     const technology = endpoints.find((e) => e.path.endsWith('/technology'));
     expect(technology).toMatchObject({
       price: '$0.0015',
-      concordium: { amount: '13790000', amountCcd: '13.79' },
+      concordium: {
+        amount: '13790000',
+        amountCcd: '13.79',
+        priceUsd: '0.035',
+        unitsPerUsd: '394000000',
+        configuredPriceUsd: '0.0015',
+      },
     });
     // above the floor: unchanged
     const full = endpoints.find((e) => e.path.endsWith('/full'));

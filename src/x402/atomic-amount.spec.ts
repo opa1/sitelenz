@@ -1,4 +1,9 @@
-import { concordiumAmount, formatMicro, toAtomicAmount } from './atomic-amount';
+import {
+  concordiumAmount,
+  concordiumQuote,
+  formatMicro,
+  toAtomicAmount,
+} from './atomic-amount';
 
 describe('toAtomicAmount', () => {
   it.each([
@@ -45,5 +50,31 @@ describe('formatMicro', () => {
     ['1', '0.000001'],
   ])('%s is %s', (micro, expected) => {
     expect(formatMicro(micro)).toBe(expected);
+  });
+});
+
+describe('concordiumQuote', () => {
+  const rate = { priceUnitsPerUsd: 394_000_000 };
+  it('gives the amount with the USD price and the rate it comes from', () => {
+    expect(concordiumQuote(0.002, { ...rate, minPriceUsd: 0 })).toEqual({
+      amount: '788000',
+      priceUsd: '0.002',
+      unitsPerUsd: '394000000',
+    });
+  });
+  it('shows the configured price too when a floor raised it', () => {
+    expect(concordiumQuote(0.002, { ...rate, minPriceUsd: 0.035 })).toEqual({
+      amount: '13790000',
+      priceUsd: '0.035',
+      unitsPerUsd: '394000000',
+      configuredPriceUsd: '0.002',
+    });
+  });
+  it('leaves it out when the price is at or above the floor', () => {
+    expect(concordiumQuote(0.8, { ...rate, minPriceUsd: 0.035 })).toEqual({
+      amount: '315200000',
+      priceUsd: '0.8',
+      unitsPerUsd: '394000000',
+    });
   });
 });

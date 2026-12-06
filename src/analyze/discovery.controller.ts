@@ -2,7 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { AppConfigService } from '../config';
-import { concordiumAmount, formatMicro } from '../x402/atomic-amount';
+import { concordiumQuote, formatMicro } from '../x402/atomic-amount';
 import { withAnalyzePrices } from './analyze-endpoint-catalog';
 
 interface AnalyzeEndpointSummary {
@@ -13,7 +13,14 @@ interface AnalyzeEndpointSummary {
   async: true;
   resultPath: string;
   /** Only with Concordium on: what the CCD offer asks, floor included. */
-  concordium?: { asset: string; amount: string; amountCcd: string };
+  concordium?: {
+    asset: string;
+    amount: string;
+    amountCcd: string;
+    priceUsd: string;
+    unitsPerUsd: string;
+    configuredPriceUsd?: string;
+  };
 }
 
 interface AnalyzeCatalogDocument {
@@ -74,11 +81,16 @@ export class DiscoveryController {
 
   private concordiumOffer(priceUsd: number) {
     const concordium = this.appConfigService.concordium;
-    const amount = concordiumAmount(priceUsd, concordium);
+    const quote = concordiumQuote(priceUsd, concordium);
     return {
       asset: concordium.asset,
-      amount,
-      amountCcd: formatMicro(amount),
+      amount: quote.amount,
+      amountCcd: formatMicro(quote.amount),
+      priceUsd: quote.priceUsd,
+      unitsPerUsd: quote.unitsPerUsd,
+      ...(quote.configuredPriceUsd
+        ? { configuredPriceUsd: quote.configuredPriceUsd }
+        : {}),
     };
   }
 }
